@@ -199,5 +199,9 @@ class StudentPromoController extends Controller
                 'nim' => $nim,
             ]),
         ]);
+
+        // Aktifkan project tertahan, tetap batasi sesuai kuota paket promo.
+        app(\App\Services\HostingProjectReactivationService::class)
+            ->reactivate($user, $planSlug, 'Promo Mahasiswa');
     }
 }

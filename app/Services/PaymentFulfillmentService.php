@@ -6,7 +6,6 @@ use App\Models\AffiliateCommission;
 use App\Models\DigitalPurchase;
 use App\Models\HostingBilling;
 use App\Models\HostingPayment;
-use App\Models\HostingProject;
 use App\Models\JokiPayment;
 use App\Models\Tip;
 use App\Models\User;
@@ -391,34 +390,20 @@ class PaymentFulfillmentService
                 $user->update(['hosting_storage_limit_mb' => $planLimits['storage_mb'] + $extraStorage]);
             }
 
-            // Aktifkan / deploy project yang tertahan
-            $unpaidProjects = HostingProject::where('user_id', $user->id)
-                ->whereIn('status', ['unpaid', 'suspended'])
-                ->get();
+            // Aktifkan / deploy project yang tertahan, tetapi batasi jumlahnya
+            // sesuai kuota paket yang baru dibayar (downgrade tidak boleh
+            // mengaktifkan kembali semua project yang pernah disuspend).
+            $reactivation = app(HostingProjectReactivationService::class)
+                ->reactivate($user, $selectedPlan, $method);
 
-            foreach ($unpaidProjects as $proj) {
-                if ($proj->status === 'suspended') {
-                    $subdomain = explode('.', $proj->ryaze_domain)[0];
-                    $suspendFile = hosting_clients_dir() . "/{$subdomain}/.suspended";
-                    if (file_exists($suspendFile)) {
-                        @unlink($suspendFile);
-                    }
-                    $proj->update(['status' => 'active']);
-                    $proj->deployments()->create([
-                        'status' => 'ready',
-                        'build_logs' => "> SISTEM: Project aktif kembali setelah pembayaran diterima via {$method}.",
-                    ]);
-                } else {
-                    $proj->update(['status' => 'building']);
-                    $proj->deployments()->create([
-                        'status' => 'queued',
-                        'build_logs' => "> Pembayaran via {$method} diterima!\n> Memulai build pipeline...\n> Project sedang disiapkan.",
-                    ]);
-                    \App\Jobs\AutoDeployProject::dispatch($proj);
-                }
+            $message = 'Pembayaran langganan hosting (' . $payment->invoice_number . ') berhasil diverifikasi via ' . $method
+                . '. ' . $reactivation['reactivated'] . ' project diaktifkan.';
+            if ($reactivation['deferred'] > 0) {
+                $message .= ' ' . $reactivation['deferred'] . ' project tetap tidak aktif karena melebihi batas paket Anda. '
+                    . 'Upgrade paket atau hapus sebagian project untuk mengaktifkannya.';
             }
 
-            $user->notify(new SystemNotification('Pembayaran langganan hosting (' . $payment->invoice_number . ') berhasil diverifikasi via ' . $method . '.', 'success'));
+            $user->notify(new SystemNotification($message, 'success'));
             $this->distributeAffiliateCommission($user, $payment->amount, 'Pembayaran Langganan Hosting');
         }
 

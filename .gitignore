@@ -3,6 +3,7 @@
 .env
 *.env
 .env.backup
+.env.bak-*
 .env.production
 .env.prod
 .env.local

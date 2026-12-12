@@ -15,6 +15,43 @@ CERTBOT_WEBROOT="/opt/1panel/apps/openresty/openresty/www/letsencrypt"
 CONTAINER_PHP="1Panel-php8-aJQI"
 CONTAINER_NGINX="1Panel-openresty-iLJL"
 
+# Pastikan vhost per-domain selalu menyertakan proteksi .suspended dan .maintenance
+inject_suspend_guard() {
+    local CONF_FILE="$1" SUBDOMAIN="$2"
+    [ -f "$CONF_FILE" ] || return 0
+    if grep -q '\.suspended' "$CONF_FILE"; then
+        return 0
+    fi
+    python3 - "$CONF_FILE" "$SUBDOMAIN" <<'PYGUARD'
+import re, sys
+
+path, sub = sys.argv[1], sys.argv[2]
+with open(path, 'r', encoding='utf-8', errors='replace') as f:
+    content = f.read()
+
+guard = (
+    f"\n    error_page 503 @custom_503;\n"
+    f"    if (-f /www/sites/hosting_clients/{sub}/.suspended) {{\n"
+    f"        return 503;\n"
+    f"    }}\n"
+    f"    if (-f /www/sites/hosting_clients/{sub}/.maintenance) {{\n"
+    f"        return 503;\n"
+    f"    }}\n"
+    f"    location @custom_503 {{\n"
+    f"        root /www/sites/default_error_pages;\n"
+    f"        if (-f /www/sites/hosting_clients/{sub}/.suspended) {{\n"
+    f"            rewrite ^(.*)$ /suspended.html break;\n"
+    f"        }}\n"
+    f"        rewrite ^(.*)$ /maintenance.html break;\n"
+    f"    }}\n"
+)
+
+updated = re.sub(r'(?m)(^|[ \t;])server\s*\{', lambda m: m.group(0) + guard, content)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(updated)
+PYGUARD
+}
+
 # Tulis konfigurasi default vhost (dipakai saat reset konfigurasi custom)
 # Template meniru hosting_clients.conf: PHP-FPM 127.0.0.1:9000, static root,
 # dan Node.js via file .port — jadi aman untuk subdomain ryaze/ryz/safetalkai.
@@ -52,6 +89,21 @@ server {
 
     root \$dynamic_root;
     index index.php index.html index.htm;
+
+    error_page 503 @custom_503;
+    if (-f $CLIENT_DIR/.suspended) {
+        return 503;
+    }
+    if (-f $CLIENT_DIR/.maintenance) {
+        return 503;
+    }
+    location @custom_503 {
+        root /www/sites/default_error_pages;
+        if (-f $CLIENT_DIR/.suspended) {
+            rewrite ^(.*)$ /suspended.html break;
+        }
+        rewrite ^(.*)$ /maintenance.html break;
+    }
 
     access_log /www/sites/hosting_clients/log/access.log main;
     error_log /www/sites/hosting_clients/log/error.log;
@@ -279,6 +331,21 @@ server {
 
     root \$dynamic_root;
     index index.php index.html index.htm;
+
+    error_page 503 @custom_503;
+    if (-f $CLIENT_DIR/.suspended) {
+        return 503;
+    }
+    if (-f $CLIENT_DIR/.maintenance) {
+        return 503;
+    }
+    location @custom_503 {
+        root /www/sites/default_error_pages;
+        if (-f $CLIENT_DIR/.suspended) {
+            rewrite ^(.*)$ /suspended.html break;
+        }
+        rewrite ^(.*)$ /maintenance.html break;
+    }
 
     location ^~ /.well-known/acme-challenge {
         allow all;
@@ -525,6 +592,9 @@ if [ -f "$NGINX_QUEUE" ]; then
                     # Backup config lama, lalu pasang config baru user
                     cp -f "$CONF_FILE" "$CONF_FILE.bak" 2>/dev/null
                     cp -f "$APP_DIR/$CUSTOM_FILE" "$CONF_FILE"
+                    TARGET_SUBDOMAIN="${PROJECT_DOMAIN:-$DOMAIN}"
+                    TARGET_SUBDOMAIN="${TARGET_SUBDOMAIN%%.*}"
+                    inject_suspend_guard "$CONF_FILE" "$TARGET_SUBDOMAIN"
                     chown root:root "$CONF_FILE"
 
                     NGINX_TEST=$(docker exec $CONTAINER_NGINX nginx -t 2>&1)

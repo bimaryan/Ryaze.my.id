@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\HostingBilling;
 use App\Models\HostingDatabase;
 use App\Models\HostingNosqlDatabase;
 use App\Models\HostingPgsqlDatabase;
@@ -23,7 +24,7 @@ class TerminateExpiredHosting extends Command
     public function handle(): int
     {
         $days = (int) $this->option('days');
-        $dryRun = $this->option('dry-run');
+        $dryRun = (bool) $this->option('dry-run');
 
         if ($days < 1) {
             $this->error('Parameter --days harus lebih dari 0.');
@@ -31,8 +32,10 @@ class TerminateExpiredHosting extends Command
             return 1;
         }
 
-        $cutoff = Carbon::now()->subDays($days);
-        $projects = HostingProject::where('status', 'suspended')
+        $now = Carbon::now();
+        $cutoff = $now->copy()->subDays($days);
+        $projects = HostingProject::with('client')
+            ->where('status', 'suspended')
             ->where('updated_at', '<', $cutoff)
             ->get();
 
@@ -42,16 +45,43 @@ class TerminateExpiredHosting extends Command
             return 0;
         }
 
-        $this->info(($dryRun ? '[DRY-RUN] ' : '')."Ditemukan {$projects->count()} project yang akan di-terminate.");
+        $this->info(($dryRun ? '[DRY-RUN] ' : '')."Ditemukan {$projects->count()} kandidat project suspended > {$days} hari.");
         $this->newLine();
 
         $terminated = 0;
 
         foreach ($projects as $project) {
+            $user = $project->client;
+
+            // Jangan pernah terminate project milik superadmin atau admin_hosting
+            if ($user && in_array($user->role, ['superadmin', 'admin_hosting'], true)) {
+                $this->line("  ⏭ Skip {$project->project_name}: pemilik adalah {$user->role}.");
+
+                continue;
+            }
+
+            // Jangan terminate jika user saat ini punya langganan aktif yang belum jatuh tempo
+            if ($user) {
+                $hasActiveBilling = HostingBilling::where('user_id', $user->id)
+                    ->where('status', 'active')
+                    ->where('next_due_date', '>', $now)
+                    ->exists();
+
+                if ($hasActiveBilling) {
+                    $this->line("  ⏭ Skip {$project->project_name}: user {$user->email} masih memiliki langganan aktif.");
+
+                    continue;
+                }
+            }
+
             $subdomain = explode('.', $project->ryaze_domain)[0];
             $projectDir = hosting_clients_dir()."/{$subdomain}";
-            $user = $project->client;
             $userName = $user?->name ?? 'Unknown';
+
+            // Database disimpan per user_id, jadi hanya hapus database jika ini project terakhir milik user
+            $hasOtherProjects = HostingProject::where('user_id', $project->user_id)
+                ->where('id', '!=', $project->id)
+                ->exists();
 
             $this->line("─── Project: {$project->project_name} ({$project->ryaze_domain}) ───");
             $this->line("  User: {$userName} | Suspended sejak: {$project->updated_at->format('d M Y H:i')}");
@@ -60,9 +90,11 @@ class TerminateExpiredHosting extends Command
                 $this->line('  [DRY-RUN] Akan menghentikan proses background.');
                 $this->line('  [DRY-RUN] Akan menghapus DNS Cloudflare.');
                 $this->line("  [DRY-RUN] Akan menghapus direktori: {$projectDir}");
-                $this->line('  [DRY-RUN] Akan menghapus database MySQL terkait.');
-                $this->line('  [DRY-RUN] Akan menghapus database PostgreSQL terkait.');
-                $this->line('  [DRY-RUN] Akan menghapus database NoSQL terkait.');
+                if ($hasOtherProjects) {
+                    $this->line('  [DRY-RUN] Database user tidak dihapus dulu (user masih memiliki project lain).');
+                } else {
+                    $this->line('  [DRY-RUN] Akan menghapus database MySQL/PostgreSQL/NoSQL milik user.');
+                }
                 $this->line('  [DRY-RUN] Akan menghapus relasi (cron, domain, env, deployment, project).');
                 $this->newLine();
                 $terminated++;
@@ -73,7 +105,11 @@ class TerminateExpiredHosting extends Command
             $this->stopBackgroundProcesses($project);
             $this->deleteCloudflareDns($project->ryaze_domain);
             $this->deletePhysicalDirectory($projectDir);
-            $this->deleteDatabases($project);
+            if (! $hasOtherProjects) {
+                $this->deleteDatabases($project);
+            } else {
+                $this->line('  ℹ Database user dilewati sementara (masih ada project lain milik user ini).');
+            }
             $this->deleteProjectRelations($project);
 
             Log::info("[TerminateExpiredHosting] Project terminated: {$project->project_name} ({$project->ryaze_domain})", [
@@ -95,9 +131,12 @@ class TerminateExpiredHosting extends Command
     private function stopBackgroundProcesses(HostingProject $project): void
     {
         // Aplikasi Node (runtime terpisah) — stop via agent sebelum folder dihapus.
-        // 'nextjs' SSR juga berjalan sebagai NodeApp runtime sekarang.
         if (in_array($project->framework, ['node', 'nextjs'], true) && ($nodeApp = $project->nodeApp)) {
-            app(\App\Services\NodeAppService::class)->stop($nodeApp);
+            try {
+                app(\App\Services\NodeAppService::class)->stop($nodeApp);
+            } catch (\Throwable $e) {
+                Log::warning("[TerminateExpiredHosting] Gagal menghentikan NodeApp untuk project #{$project->id}: ".$e->getMessage());
+            }
         }
 
         if (! $project->dev_pid) {

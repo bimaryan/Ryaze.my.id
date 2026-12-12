@@ -186,6 +186,8 @@ class DashboardController extends Controller
             return ['project' => null, 'error' => 'Anda harus berlangganan hosting terlebih dahulu untuk mendeploy aplikasi.'];
         }
 
+        // Cek awal untuk gagal cepat. Kuota dicek ulang di dalam transaksi
+        // dengan row lock agar dua request bersamaan tidak bisa sama-sama lolos.
         if (! $user->canCreateMoreProjects()) {
             return ['project' => null, 'error' => 'Batas maksimal pembuatan project untuk paket langganan Anda telah tercapai. Silakan upgrade paket.'];
         }
@@ -226,7 +228,17 @@ class DashboardController extends Controller
         // --- Mencegah Subdomain Collision (dalam transaksi anti race-condition) ---
         $ryazeDomain = $subdomain.$domainExtension;
 
-        $project = DB::transaction(function () use ($ryazeDomain, $user, $request, $framework, $repoSource, $branch, $sourceType) {
+        $quotaExceeded = false;
+
+        $project = DB::transaction(function () use (&$quotaExceeded, $ryazeDomain, $user, $request, $framework, $repoSource, $branch, $sourceType) {
+            // Kunci baris user supaya hitung kuota + insert bersifat atomik.
+            $lockedUser = User::whereKey($user->id)->lockForUpdate()->first();
+            if (! $lockedUser || ! $lockedUser->canCreateMoreProjects()) {
+                $quotaExceeded = true;
+
+                return null;
+            }
+
             $domainExists = HostingProject::where('ryaze_domain', $ryazeDomain)->exists();
             if ($domainExists) {
                 return null;
@@ -247,6 +259,10 @@ class DashboardController extends Controller
                 'storage_limit_mb' => $planLimit,
             ]);
         });
+
+        if ($quotaExceeded) {
+            return ['project' => null, 'error' => 'Batas maksimal pembuatan project untuk paket langganan Anda telah tercapai. Silakan upgrade paket.'];
+        }
 
         if ($project === null) {
             return ['project' => null, 'error' => "Subdomain '{$ryazeDomain}' sudah terpakai oleh project lain (kemungkinan karena nama yang mirip). Silakan gunakan nama project yang lebih spesifik."];
@@ -391,23 +407,39 @@ class DashboardController extends Controller
         $stagingSubdomain = 'staging-'.$subdomain;
         $stagingDomain = $stagingSubdomain.$domainExtension;
 
-        if (HostingProject::where('ryaze_domain', $stagingDomain)->exists()) {
-            return back()->with('error', 'Staging environment sudah ada (staging-'.$subdomain.').');
-        }
-
         $user = Auth::user();
 
-        $stagingProject = HostingProject::create([
-            'user_id' => $user->id,
-            'project_name' => substr($project->project_name, 0, 35).' (Staging)',
-            'framework' => $project->framework,
-            'repo_source' => $project->repo_source,
-            'branch' => $project->branch,
-            'source_type' => $project->source_type,
-            'ryaze_domain' => $stagingDomain,
-            'status' => 'active',
-            'storage_limit_mb' => $user->hosting_storage_limit_mb ?? User::getPlanLimits('free')['storage_mb'],
-        ]);
+        // Staging juga membuat HostingProject, jadi wajib mematuhi kuota paket.
+        // Cek kuota + uniqueness domain dilakukan dalam transaksi berkunci agar
+        // dua request bersamaan tidak bisa membuat dua staging sekaligus.
+        $result = DB::transaction(function () use ($user, $project, $stagingSubdomain, $stagingDomain) {
+            $lockedUser = User::whereKey($user->id)->lockForUpdate()->first();
+            if (! $lockedUser || ! $lockedUser->canCreateMoreProjects()) {
+                return ['error' => 'Batas maksimal project untuk paket langganan Anda telah tercapai. Hapus project atau upgrade paket untuk membuat staging.'];
+            }
+
+            if (HostingProject::where('ryaze_domain', $stagingDomain)->exists()) {
+                return ['error' => 'Staging environment sudah ada ('.$stagingSubdomain.').'];
+            }
+
+            return ['project' => HostingProject::create([
+                'user_id' => $user->id,
+                'project_name' => substr($project->project_name, 0, 35).' (Staging)',
+                'framework' => $project->framework,
+                'repo_source' => $project->repo_source,
+                'branch' => $project->branch,
+                'source_type' => $project->source_type,
+                'ryaze_domain' => $stagingDomain,
+                'status' => 'active',
+                'storage_limit_mb' => $user->hosting_storage_limit_mb ?? User::getPlanLimits('free')['storage_mb'],
+            ])];
+        });
+
+        if (isset($result['error'])) {
+            return back()->with('error', $result['error']);
+        }
+
+        $stagingProject = $result['project'];
 
         $liveDir = hosting_clients_dir()."/{$subdomain}";
         $stagingDir = hosting_clients_dir()."/{$stagingSubdomain}";
@@ -2500,7 +2532,15 @@ PHP;
                 'paid_at' => now(), 'notes' => json_encode(['plan' => $selectedPlan, 'billing_cycle' => $billingCycle]),
             ]);
 
+            // Aktifkan project yang tertahan sesuai kuota paket baru.
+            $reactivation = app(\App\Services\HostingProjectReactivationService::class)
+                ->reactivate($user, $selectedPlan, $planPrice == 0 ? 'Free Plan' : 'Voucher');
+
             $msg = $planPrice == 0 ? 'Paket Free berhasil diaktifkan secara instan!' : 'Voucher berhasil! Langganan Paket '.ucfirst($selectedPlan).' aktif secara gratis selama 1 '.($billingCycle === 'yearly' ? 'tahun' : 'bulan').'.';
+            $msg .= ' '.$reactivation['reactivated'].' project diaktifkan.';
+            if ($reactivation['deferred'] > 0) {
+                $msg .= ' '.$reactivation['deferred'].' project tetap tidak aktif karena melebihi batas paket Anda.';
+            }
 
             return back()->with('success', $msg);
         }
@@ -2653,38 +2693,19 @@ PHP;
         // Update storage limit according to plan
         $user->update(['hosting_storage_limit_mb' => $planLimits['storage_mb'] + $extraStorage]);
 
-        // Cari semua project unpaid dan suspended untuk diaktifkan/deploy
-        $unpaidProjects = HostingProject::where('user_id', $user->id)
-            ->whereIn('status', ['unpaid', 'suspended'])
-            ->get();
+        // Aktifkan project yang tertahan, dibatasi kuota paket baru agar
+        // downgrade tidak menghidupkan semua project yang pernah disuspend.
+        $reactivation = app(\App\Services\HostingProjectReactivationService::class)
+            ->reactivate($user, $selectedPlan, 'Wallet');
 
-        foreach ($unpaidProjects as $proj) {
-            $isTemplate = $proj->source_type === 'template';
-
-            if ($proj->status === 'suspended') {
-                $subdomain = explode('.', $proj->ryaze_domain)[0];
-                $suspendFile = hosting_clients_dir()."/{$subdomain}/.suspended";
-                if (file_exists($suspendFile)) {
-                    @unlink($suspendFile);
-                }
-                $proj->update(['status' => 'active']);
-                $proj->deployments()->create([
-                    'status' => 'ready',
-                    'build_logs' => '> SISTEM: Project berhasil diaktifkan kembali setelah pembayaran langganan diterima.',
-                ]);
-            } else {
-                $proj->update(['status' => 'building']);
-                $proj->deployments()->create([
-                    'status' => 'queued',
-                    'build_logs' => $isTemplate
-                        ? "> Payment received via Wallet!\n> Initialize build pipeline...\n> Menunggu worker tersedia...\n> Mengambil template starter code...\n> Menyiapkan environment ".strtoupper($proj->framework).'...'
-                        : "> Payment received via Wallet!\n> Initialize build pipeline...\n> Menunggu worker tersedia...\n> Mengambil repository dari ".$proj->repo_source."\n> Branch: ".$proj->branch."\n> Menyiapkan environment ".strtoupper($proj->framework).'...',
-                ]);
-                AutoDeployProject::dispatch($proj);
-            }
+        $message = 'Pembayaran langganan hosting ('.$invoice->invoice_number.') menggunakan saldo wallet berhasil. '
+            . $reactivation['reactivated'] . ' project sedang disiapkan.';
+        if ($reactivation['deferred'] > 0) {
+            $message .= ' ' . $reactivation['deferred'] . ' project tetap tidak aktif karena melebihi batas paket Anda. '
+                . 'Upgrade paket atau hapus sebagian project untuk mengaktifkannya.';
         }
 
-        $user->notify(new SystemNotification('Pembayaran langganan hosting ('.$invoice->invoice_number.') menggunakan saldo wallet berhasil. '.$unpaidProjects->count().' project sedang disiapkan.', 'success'));
+        $user->notify(new SystemNotification($message, 'success'));
 
         return back()->with('success', 'Pembayaran berhasil menggunakan Saldo Wallet.');
     }

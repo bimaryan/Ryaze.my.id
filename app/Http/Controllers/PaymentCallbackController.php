@@ -215,38 +215,19 @@ class PaymentCallbackController extends Controller
                             }
 
 
-                            // Cari semua project unpaid dan suspended untuk diaktifkan/deploy
-                            $unpaidProjects = \App\Models\HostingProject::where('user_id', $user->id)
-                                ->whereIn('status', ['unpaid', 'suspended'])
-                                ->get();
+                            // Aktifkan project yang tertahan, dibatasi kuota paket baru
+                            // agar downgrade tidak menghidupkan semua project lama.
+                            $reactivation = app(\App\Services\HostingProjectReactivationService::class)
+                                ->reactivate($user, $selectedPlan, 'Pakasir');
 
-                            foreach ($unpaidProjects as $proj) {
-                                $isTemplate = $proj->source_type === 'template';
-                                
-                                if ($proj->status === 'suspended') {
-                                    $subdomain = explode('.', $proj->ryaze_domain)[0];
-                                    $suspendFile = hosting_clients_dir() . "/{$subdomain}/.suspended";
-                                    if (file_exists($suspendFile)) {
-                                        @unlink($suspendFile);
-                                    }
-                                    $proj->update(['status' => 'active']);
-                                    $proj->deployments()->create([
-                                        'status' => 'ready',
-                                        'build_logs' => "> SISTEM: Project berhasil diaktifkan kembali setelah pembayaran langganan diterima.",
-                                    ]);
-                                } else {
-                                    $proj->update(['status' => 'building']);
-                                    $proj->deployments()->create([
-                                        'status' => 'queued',
-                                        'build_logs' => $isTemplate
-                                            ? "> Payment received!\n> Initialize build pipeline...\n> Menunggu worker tersedia...\n> Mengambil template starter code...\n> Menyiapkan environment ".strtoupper($proj->framework).'...'
-                                            : "> Payment received!\n> Initialize build pipeline...\n> Menunggu worker tersedia...\n> Mengambil repository dari ".$proj->repo_source."\n> Branch: ".$proj->branch."\n> Menyiapkan environment ".strtoupper($proj->framework).'...',
-                                    ]);
-                                    \App\Jobs\AutoDeployProject::dispatch($proj);
-                                }
+                            $message = 'Pembayaran langganan hosting ('.$payment->invoice_number.') berhasil. '
+                                . $reactivation['reactivated'] . ' project sedang disiapkan.';
+                            if ($reactivation['deferred'] > 0) {
+                                $message .= ' ' . $reactivation['deferred'] . ' project tetap tidak aktif karena melebihi batas paket Anda. '
+                                    . 'Upgrade paket atau hapus sebagian project untuk mengaktifkannya.';
                             }
 
-                            $user->notify(new \App\Notifications\SystemNotification('Pembayaran langganan hosting ('.$payment->invoice_number.') berhasil. ' . $unpaidProjects->count() . ' project sedang disiapkan.', 'success'));
+                            $user->notify(new \App\Notifications\SystemNotification($message, 'success'));
                             
                             $this->distributeAffiliateCommission($user, $payment->amount, 'Pembayaran Langganan Hosting');
                         }
