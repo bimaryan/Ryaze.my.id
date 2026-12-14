@@ -158,11 +158,11 @@ class SuspendExpiredHosting extends Command
 
                     // Legacy PM2 dev/prod process (react/vue, atau nextjs lama belum dimigrasi)
                     if (in_array($project->framework, ['react', 'vue'], true) || ! $project->nodeApp) {
-                        $pm2Name = "prod_{$project->id}";
-                        exec("pm2 delete \"{$pm2Name}\" 2>/dev/null || true");
+                        $pm2Name = 'prod_' . (int) $project->id;
+                        exec('pm2 delete ' . escapeshellarg($pm2Name) . ' 2>/dev/null || true');
 
                         if (! empty($project->dev_pid)) {
-                            exec("pm2 delete \"{$project->dev_pid}\" 2>/dev/null || true");
+                            exec('pm2 delete ' . escapeshellarg((string) $project->dev_pid) . ' 2>/dev/null || true');
                         }
 
                         $project->update(['dev_pid' => null]);

@@ -4,8 +4,6 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\ArticleCategory;
-use App\Models\HostingBilling;
-use App\Models\HostingProject;
 use App\Models\Setting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -20,17 +18,51 @@ class SettingController extends Controller
         return view('pages.admin.settings.index', compact('settings', 'articleCategories'));
     }
 
+    /**
+     * Kunci settings yang boleh ditulis lewat form admin. Key di luar daftar
+     * ini (dan di luar key yang sudah ada di DB) diabaikan, supaya request
+     * tidak bisa menyuntikkan setting arbitrer.
+     */
+    private const ALLOWED_KEYS = [
+        '1panel_api_key', '1panel_url', 'admin_fee_percentage', 'available_frameworks',
+        'blog_ai_auto_publish', 'blog_ai_category_id', 'blog_ai_enabled', 'blog_ai_frequency', 'blog_ai_topics',
+        'contact_email', 'contact_whatsapp', 'enable_registration', 'google_analytics_id', 'maintenance_mode',
+        'pakasir_server_key', 'payment_dana',
+        'plan_business_active', 'plan_business_features', 'plan_business_max_projects', 'plan_business_price',
+        'plan_business_price_yearly', 'plan_business_promo', 'plan_business_promo_yearly', 'plan_business_storage',
+        'plan_free_active', 'plan_free_features', 'plan_free_max_projects', 'plan_free_storage',
+        'plan_pro_active', 'plan_pro_features', 'plan_pro_max_projects', 'plan_pro_price', 'plan_pro_price_yearly',
+        'plan_pro_promo', 'plan_pro_promo_yearly', 'plan_pro_storage',
+        'plan_starter_active', 'plan_starter_features', 'plan_starter_max_projects', 'plan_starter_price',
+        'plan_starter_price_yearly', 'plan_starter_promo', 'plan_starter_promo_yearly', 'plan_starter_storage',
+        'profile_avatar', 'profile_bio', 'profile_location', 'profile_name', 'profile_title',
+        'site_description', 'site_favicon', 'site_logo', 'site_name',
+        'social_github', 'social_instagram', 'social_linkedin', 'wa_api_endpoint', 'wa_api_token',
+    ];
+
     public function update(Request $request)
     {
-        $data = $request->except(['_token', '_method']);
+        $request->validate([
+            'site_logo'       => 'nullable|image|mimes:jpeg,png,jpg,webp,svg|max:2048',
+            'site_favicon'    => 'nullable|image|mimes:jpeg,png,jpg,webp,svg,ico|max:2048',
+            'profile_avatar'  => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
+        ]);
+
+        $allowedKeys = array_unique(array_merge(
+            self::ALLOWED_KEYS,
+            Setting::pluck('key')->all()
+        ));
+
+        $data = collect($request->except(['_token', '_method']))
+            ->only($allowedKeys)
+            ->reject(fn ($value) => $value instanceof \Illuminate\Http\UploadedFile)
+            ->all();
 
         // Handle file uploads
-        if ($request->hasFile('site_logo')) {
-            $data['site_logo'] = $request->file('site_logo')->store('settings', 'public');
-        }
-
-        if ($request->hasFile('site_favicon')) {
-            $data['site_favicon'] = $request->file('site_favicon')->store('settings', 'public');
+        foreach (['site_logo', 'site_favicon', 'profile_avatar'] as $fileField) {
+            if ($request->hasFile($fileField)) {
+                $data[$fileField] = $request->file($fileField)->store('settings', 'public');
+            }
         }
 
         foreach ($data as $key => $value) {
@@ -114,11 +146,10 @@ class SettingController extends Controller
                             app(\App\Services\NodeAppService::class)->stop($nodeApp);
                         } else {
                             $pm2Name = "prod_{$project->id}";
-                            // Depending on environment, might need docker exec, but keeping existing logic:
-                            exec("pm2 delete \"{$pm2Name}\" 2>/dev/null || true");
+                            exec('pm2 delete ' . escapeshellarg($pm2Name) . ' 2>/dev/null || true');
 
                             if (! empty($project->dev_pid)) {
-                                exec("pm2 delete \"{$project->dev_pid}\" 2>/dev/null || true");
+                                exec('pm2 delete ' . escapeshellarg((string) $project->dev_pid) . ' 2>/dev/null || true');
                             }
 
                             $project->update(['dev_pid' => null]);

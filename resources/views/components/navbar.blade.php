@@ -1,4 +1,4 @@
-<script>
+<script nonce="{{ csp_nonce() }}">
     document.addEventListener('alpine:init', () => {
         Alpine.store('sidebar', {
             collapsed: JSON.parse(localStorage.getItem('ryaze_sidebar_collapsed') || 'false'),

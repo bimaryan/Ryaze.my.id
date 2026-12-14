@@ -18,7 +18,7 @@
 <head>
     <meta charset="UTF-8">
     <!-- Dark mode: set class BEFORE CSS loads to prevent scrollbar FOUC -->
-    <script>
+    <script nonce="{{ csp_nonce() }}">
         (function () {
             var stored = localStorage.getItem('ryaze-theme');
             if (stored === null) {

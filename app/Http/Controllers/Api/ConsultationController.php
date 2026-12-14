@@ -75,13 +75,13 @@ JANGAN berikan tautan itu jika user belum siap atau masih bertanya-tanya. Jaga b
         ];
 
         $payload = [
-            'model' => env('GROQ_TEXT_MODEL', 'openai/gpt-oss-120b'),
+            'model' => config('services.groq.text_model', 'openai/gpt-oss-120b'),
             'messages' => $messages,
             'temperature' => 0.7,
             'max_tokens' => 800
         ];
 
-        $apiKey = env('GROQ_API_KEY');
+        $apiKey = config('services.groq.api_key');
         
         if (!$apiKey) {
             // Fallback for development if API key not set
@@ -132,9 +132,11 @@ JANGAN berikan tautan itu jika user belum siap atau masih bertanya-tanya. Jaga b
 
     public function history(Request $request)
     {
-        $token = $request->query('token');
+        // Token sesi hanya diterima lewat header, bukan query string,
+        // supaya tidak bocor ke log URL/proxy/browser history.
+        $token = $request->header('X-Consultation-Token');
         if (!$token) {
-            return response()->json(['history' => []]);
+            return response()->json(['history' => []], 401);
         }
 
         $session = ConsultationSession::where('token', $token)->first();

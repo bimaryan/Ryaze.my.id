@@ -1191,7 +1191,7 @@ NGINX_CONF
                                         <td class="px-6 py-4 text-xs font-medium text-[#0F1A2A] dark:text-white/80">{{ $email->quota_mb }} MB</td>
                                         <td class="px-6 py-4 text-right">
                                             <div class="flex justify-end items-center gap-3">
-                                                <a href="{{ rtrim(env('POSTE_IO_URL', 'https://mail.ryaze.my.id'), '/') }}/webmail" target="_blank" class="text-[#1D5B96] dark:text-[#6BA8DC] hover:text-[#2A6FAD] dark:hover:text-[#6BA8DC] dark:hover:text-[#7FB4E2] text-xs font-bold">
+                                                <a href="{{ rtrim(config('services.poste.url', 'https://mail.ryaze.my.id'), '/') }}/webmail" target="_blank" class="text-[#1D5B96] dark:text-[#6BA8DC] hover:text-[#2A6FAD] dark:hover:text-[#6BA8DC] dark:hover:text-[#7FB4E2] text-xs font-bold">
                                                     <i class="fa-solid fa-arrow-up-right-from-square"></i> Webmail
                                                 </a>
                                                 <form action="{{ route('user_hosting.emails.destroy', $email->hashid) }}" method="POST" class="inline" onsubmit="event.preventDefault(); let f = this; swConfirm('Hapus Email?', 'Apakah Anda yakin ingin menghapus akun email ini?').then(res => { if(res.isConfirmed) f.submit(); }); return false;">
@@ -3798,7 +3798,7 @@ NGINX_CONF
         </div>
     </div>
 
-    <script>
+    <script nonce="{{ csp_nonce() }}">
         function openPaymentModal(amount, formattedAmount, invoice) {
             document.getElementById('modalPaymentAmount').innerText = formattedAmount;
             document.getElementById('modalPaymentInvoice').innerText = invoice;
@@ -3823,8 +3823,8 @@ NGINX_CONF
     </script>
 
     <!-- ApexCharts for Resource Monitoring -->
-    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
-    <script>
+    <script nonce="{{ csp_nonce() }}" src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+    <script nonce="{{ csp_nonce() }}">
         (function() {
             function renderChart() {
                 // Polling for ApexCharts to ensure it's loaded before rendering (Fix for PJAX)

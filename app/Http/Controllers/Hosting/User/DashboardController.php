@@ -446,12 +446,21 @@ class DashboardController extends Controller
 
         if (is_dir($liveDir)) {
             try {
-                File::copyDirectory($liveDir, $stagingDir);
+                if (! File::copyDirectory($liveDir, $stagingDir)) {
+                    throw new \RuntimeException('copyDirectory returned false');
+                }
                 if (strtoupper(substr(PHP_OS, 0, 3)) !== 'WIN') {
                     exec(sprintf('chown -R www-data:www-data %s', escapeshellarg($stagingDir)));
                 }
             } catch (\Throwable $e) {
                 \Log::error('Failed to copy staging files: '.$e->getMessage());
+
+                // Gagal menyalin file: jangan tinggalkan project staging kosong
+                // yang tampak berhasil.
+                $stagingProject->delete();
+                File::deleteDirectory($stagingDir);
+
+                return back()->with('error', 'Gagal membuat staging: file project tidak dapat disalin. Silakan coba lagi.');
             }
         }
 
@@ -956,10 +965,12 @@ class DashboardController extends Controller
         }
 
         try {
-            if (is_dir($sourcePath)) {
-                File::copyDirectory($sourcePath, $newPath);
-            } else {
-                File::copy($sourcePath, $newPath);
+            $copied = is_dir($sourcePath)
+                ? File::copyDirectory($sourcePath, $newPath)
+                : File::copy($sourcePath, $newPath);
+
+            if (! $copied) {
+                return response()->json(['error' => 'Gagal copy: operasi salin gagal.'], 500);
             }
 
             return response()->json(['success' => true]);
@@ -1252,17 +1263,20 @@ class DashboardController extends Controller
         // Hapus process lama jika ada (cleanup)
         if ($project->dev_pid) {
             $isWindows = strtoupper(substr(PHP_OS, 0, 3)) === 'WIN';
-            if ($isWindows) {
-                if (is_numeric($project->dev_pid)) {
-                    exec("taskkill /F /T /PID {$project->dev_pid} 2>nul");
+            $devPid = (string) $project->dev_pid;
+            // dev_pid valid: angka (PID) atau nama PM2 sederhana. Selain itu abaikan
+            // (jangan pernah interpolasi nilai DB mentah ke shell).
+            if (is_numeric($devPid)) {
+                if ($isWindows) {
+                    exec('taskkill /F /T /PID ' . (int) $devPid . ' 2>nul');
                 } else {
-                    exec("pm2 delete \"{$project->dev_pid}\" 2>nul");
+                    exec("docker exec -u root 1Panel-php8-aJQI sh -c 'kill -9 " . (int) $devPid . " 2>/dev/null || true'");
                 }
-            } else {
-                if (is_numeric($project->dev_pid)) {
-                    exec("docker exec -u root 1Panel-php8-aJQI sh -c 'kill -9 {$project->dev_pid} 2>/dev/null || true'");
+            } elseif (preg_match('/^[A-Za-z0-9._-]+$/', $devPid)) {
+                if ($isWindows) {
+                    exec('pm2 delete ' . escapeshellarg($devPid) . ' 2>nul');
                 } else {
-                    exec("docker exec -u root 1Panel-php8-aJQI sh -c 'pm2 delete \"{$project->dev_pid}\" 2>/dev/null || true'");
+                    exec("docker exec -u root 1Panel-php8-aJQI sh -c 'pm2 delete {$devPid} 2>/dev/null || true'");
                 }
             }
         }
@@ -1368,10 +1382,10 @@ PHP;
         $devSymlink = $isWindows ? "{$winProjectDir}\\..\\dev{$port}" : "{$baseDir}/dev{$port}";
         if (! file_exists($devSymlink)) {
             if ($isWindows) {
-                exec("mklink /D \"{$devSymlink}\" \"{$winProjectDir}\" 2>nul");
+                exec('mklink /D ' . escapeshellarg($devSymlink) . ' ' . escapeshellarg($winProjectDir) . ' 2>nul');
             } else {
-                exec("ln -s \"{$projectDir}\" \"{$devSymlink}\"");
-                exec("chown -h www-data:www-data \"{$devSymlink}\" 2>/dev/null");
+                exec('ln -s ' . escapeshellarg($projectDir) . ' ' . escapeshellarg($devSymlink));
+                exec('chown -h www-data:www-data ' . escapeshellarg($devSymlink) . ' 2>/dev/null');
             }
         }
 
@@ -1431,18 +1445,15 @@ PHP;
 
         if ($project->dev_pid) {
             $isWindows = strtoupper(substr(PHP_OS, 0, 3)) === 'WIN';
-            if ($isWindows) {
-                if (is_numeric($project->dev_pid)) {
-                    exec("taskkill /F /T /PID {$project->dev_pid} 2>nul");
+            $devPid = (string) $project->dev_pid;
+            if (is_numeric($devPid)) {
+                if ($isWindows) {
+                    exec('taskkill /F /T /PID ' . (int) $devPid . ' 2>nul');
                 } else {
-                    exec("pm2 delete \"{$project->dev_pid}\" 2>nul");
+                    exec('kill -9 ' . (int) $devPid . ' 2>/dev/null || true');
                 }
-            } else {
-                if (is_numeric($project->dev_pid)) {
-                    exec("kill -9 {$project->dev_pid} 2>/dev/null || true");
-                } else {
-                    exec("pm2 delete \"{$project->dev_pid}\" 2>/dev/null || true");
-                }
+            } elseif (preg_match('/^[A-Za-z0-9._-]+$/', $devPid)) {
+                exec('pm2 delete ' . escapeshellarg($devPid) . ($isWindows ? ' 2>nul' : ' 2>/dev/null || true'));
             }
         }
 
@@ -1456,9 +1467,9 @@ PHP;
         $devSymlink = "{$baseDir}/dev".$project->dev_port;
         if (file_exists($devSymlink) || is_link($devSymlink)) {
             if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
-                exec("rmdir \"{$devSymlink}\" 2>nul");
+                exec('rmdir ' . escapeshellarg($devSymlink) . ' 2>nul');
             } else {
-                exec("rm -f \"{$devSymlink}\"");
+                exec('rm -f ' . escapeshellarg($devSymlink));
             }
         }
 
@@ -2226,6 +2237,7 @@ PHP;
 
         $voucherFinalPrice = null;
         $voucherMessage = null;
+        $voucher = null;
 
         if ($request->filled('voucher_code')) {
             $voucher = Voucher::where('code', strtoupper(trim($request->voucher_code)))->first();
@@ -2233,9 +2245,26 @@ PHP;
                 return back()->withInput()->with('error', 'Kode voucher tidak valid, kuota habis, atau sudah tidak berlaku.');
             }
             $voucherFinalPrice = $planPrice - $voucher->calculateDiscount($planPrice);
-            $voucher->increment('uses');
+            // Kuota voucher baru dikonsumsi di dalam transaksi pembuatan
+            // invoice/billing di bawah, dengan lock agar tidak over-uses.
             $voucherMessage = 'Voucher berhasil! Anda mendapatkan potongan harga.';
         }
+
+        $consumeVoucher = function () use (&$voucher) {
+            if (! $voucher) {
+                return;
+            }
+
+            $lockedVoucher = Voucher::whereKey($voucher->id)->lockForUpdate()->first();
+            if (! $lockedVoucher || ! $lockedVoucher->isValid()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'voucher_code' => 'Kode voucher tidak valid, kuota habis, atau sudah tidak berlaku.',
+                ]);
+            }
+
+            $lockedVoucher->increment('uses');
+            $voucher = $lockedVoucher;
+        };
 
         $invoiceAmount = isset($voucherFinalPrice) ? $voucherFinalPrice : $planPrice;
 
@@ -2255,6 +2284,11 @@ PHP;
             // Free plan: berlaku 10 tahun. Paid plan (gratis via voucher): berlaku 1 bulan.
             $isFree = ($selectedPlan === 'free');
             $newDueDate = $isFree ? now()->addYears(10) : ($billingCycle === 'yearly' ? now()->addYear() : now()->addMonth());
+
+            DB::transaction(function () use ($consumeVoucher, $user, $selectedPlan, $newDueDate, $planLimits, $extraStorage, $planPrice, $billingCycle) {
+            $consumeVoucher();
+
+            $activeBilling = $user->hostingBillings()->where('status', 'active')->latest()->lockForUpdate()->first();
 
             if ($activeBilling) {
                 // Nonaktifkan semua billing aktif lain agar tidak ada duplikat
@@ -2294,6 +2328,7 @@ PHP;
                 'amount' => 0, 'status' => 'paid', 'payment_method' => $planPrice == 0 ? 'Free Plan' : 'Voucher',
                 'paid_at' => now(), 'notes' => json_encode(['plan' => $selectedPlan, 'billing_cycle' => $billingCycle]),
             ]);
+            });
 
             // Aktifkan project yang tertahan sesuai kuota paket baru.
             $reactivation = app(\App\Services\HostingProjectReactivationService::class)
@@ -2309,20 +2344,26 @@ PHP;
         }
 
         // Kalau tidak gratis, buat tagihan
-        $existingInvoice = HostingPayment::where('user_id', $user->id)
-            ->where('invoice_number', 'like', 'HST-INV-%')->where('status', 'unpaid')->first();
+        DB::transaction(function () use ($consumeVoucher, $user, $selectedPlan, $billingCycle, $invoiceAmount) {
+            $consumeVoucher();
 
-        if (! $existingInvoice) {
-            HostingPayment::create([
-                'user_id' => $user->id, 'hosting_project_id' => null,
-                'invoice_number' => 'HST-INV-'.strtoupper(uniqid()),
-                'amount' => $invoiceAmount, 'status' => 'unpaid', 'notes' => json_encode(['plan' => $selectedPlan, 'billing_cycle' => $billingCycle]),
-            ]);
-        } else {
-            $existingInvoice->update([
-                'amount' => $invoiceAmount, 'invoice_number' => 'HST-INV-'.strtoupper(uniqid()), 'notes' => json_encode(['plan' => $selectedPlan, 'billing_cycle' => $billingCycle]),
-            ]);
-        }
+            $existingInvoice = HostingPayment::where('user_id', $user->id)
+                ->where('invoice_number', 'like', 'HST-INV-%')->where('status', 'unpaid')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $existingInvoice) {
+                HostingPayment::create([
+                    'user_id' => $user->id, 'hosting_project_id' => null,
+                    'invoice_number' => 'HST-INV-'.strtoupper(uniqid()),
+                    'amount' => $invoiceAmount, 'status' => 'unpaid', 'notes' => json_encode(['plan' => $selectedPlan, 'billing_cycle' => $billingCycle]),
+                ]);
+            } else {
+                $existingInvoice->update([
+                    'amount' => $invoiceAmount, 'invoice_number' => 'HST-INV-'.strtoupper(uniqid()), 'notes' => json_encode(['plan' => $selectedPlan, 'billing_cycle' => $billingCycle]),
+                ]);
+            }
+        });
 
         $msg = 'Tagihan Paket '.ucfirst($selectedPlan).' (Rp '.number_format($invoiceAmount, 0, ',', '.').') berhasil dibuat. Silakan selesaikan pembayaran.';
         if ($voucherMessage) {
@@ -2341,15 +2382,26 @@ PHP;
         ]);
 
         $user = Auth::user();
+
+        // Semua mutasi uang (saldo, transaksi, invoice, komisi, billing, storage)
+        // berjalan dalam satu transaksi dengan row lock agar gagal di tengah
+        // tidak menyisakan saldo terpotong tanpa aktivasi, dan submit ganda
+        // tidak bisa membayar invoice yang sama dua kali.
+        $result = DB::transaction(function () use ($request, $user) {
         $invoice = HostingPayment::where('invoice_number', $request->invoice_number)
             ->where('user_id', $user->id)
-            ->where('status', 'unpaid')
+            ->lockForUpdate()
             ->firstOrFail();
 
-        $wallet = $user->wallet()->firstOrCreate(['user_id' => $user->id], ['balance' => 0]);
+        if ($invoice->status !== 'unpaid') {
+            return ['error' => 'Tagihan ini sudah lunas atau tidak dapat dibayar lagi.'];
+        }
+
+        $user->wallet()->firstOrCreate(['user_id' => $user->id], ['balance' => 0]);
+        $wallet = $user->wallet()->lockForUpdate()->first();
 
         if ($wallet->balance < $invoice->amount) {
-            return back()->with('error', 'Saldo Wallet Anda tidak mencukupi untuk membayar tagihan ini.');
+            return ['error' => 'Saldo Wallet Anda tidak mencukupi untuk membayar tagihan ini.'];
         }
 
         // Potong saldo
@@ -2385,7 +2437,8 @@ PHP;
                     'status' => 'paid',
                 ]);
 
-                $referrerWallet = $referrer->wallet()->firstOrCreate(['user_id' => $referrer->id], ['balance' => 0]);
+                $referrer->wallet()->firstOrCreate(['user_id' => $referrer->id], ['balance' => 0]);
+                $referrerWallet = $referrer->wallet()->lockForUpdate()->first();
                 $referrerWallet->increment('balance', $commissionAmount);
 
                 WalletTransaction::create([
@@ -2404,6 +2457,7 @@ PHP;
         $billing = HostingBilling::where('user_id', $user->id)
             ->where('status', 'active')
             ->latest()
+            ->lockForUpdate()
             ->first();
 
         $oldPlanBaseStorage = $billing ? (User::getPlanLimits($billing->plan)['storage_mb'] ?? 1024) : 1024;
@@ -2456,12 +2510,22 @@ PHP;
         // Update storage limit according to plan
         $user->update(['hosting_storage_limit_mb' => $planLimits['storage_mb'] + $extraStorage]);
 
+        return ['selectedPlan' => $selectedPlan, 'invoiceNumber' => $invoice->invoice_number];
+        });
+
+        if (isset($result['error'])) {
+            return back()->with('error', $result['error']);
+        }
+
+        $selectedPlan = $result['selectedPlan'];
+        $invoiceNumber = $result['invoiceNumber'];
+
         // Aktifkan project yang tertahan, dibatasi kuota paket baru agar
         // downgrade tidak menghidupkan semua project yang pernah disuspend.
         $reactivation = app(\App\Services\HostingProjectReactivationService::class)
             ->reactivate($user, $selectedPlan, 'Wallet');
 
-        $message = 'Pembayaran langganan hosting ('.$invoice->invoice_number.') menggunakan saldo wallet berhasil. '
+        $message = 'Pembayaran langganan hosting ('.$invoiceNumber.') menggunakan saldo wallet berhasil. '
             . $reactivation['reactivated'] . ' project sedang disiapkan.';
         if ($reactivation['deferred'] > 0) {
             $message .= ' ' . $reactivation['deferred'] . ' project tetap tidak aktif karena melebihi batas paket Anda. '
@@ -2496,7 +2560,7 @@ PHP;
                     exec("pm2 delete {$pid} 2>/dev/null || true");
                 }
             }
-            exec("pm2 delete \"prod_{$project->id}\" 2>/dev/null || true");
+            exec('pm2 delete ' . escapeshellarg('prod_' . (int) $project->id) . ' 2>/dev/null || true');
         }
 
         // 1b. Aplikasi Node (runtime terpisah) — stop via agent.

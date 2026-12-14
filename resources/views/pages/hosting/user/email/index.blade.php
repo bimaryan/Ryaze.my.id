@@ -63,7 +63,7 @@
                         </div>
 
                         <div class="border-t border-[#EDF2F7] pt-4 dark:border-[#24384F]">
-                            <a href="{{ rtrim(env('POSTE_IO_URL', 'https://mail.ryaze.my.id'), '/') }}/webmail" target="_blank"
+                            <a href="{{ rtrim(config('services.poste.url', 'https://mail.ryaze.my.id'), '/') }}/webmail" target="_blank"
                                class="ui-chip">
                                 <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i> Login Webmail
                             </a>

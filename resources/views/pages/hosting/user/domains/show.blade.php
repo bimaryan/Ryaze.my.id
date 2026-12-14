@@ -357,7 +357,7 @@
     </div>
 
     @push('scripts')
-        <script>
+        <script nonce="{{ csp_nonce() }}">
             function openSubdomainFor(parentId, parentName) {
                 document.getElementById('childParentId').value = parentId;
                 document.getElementById('childParentName').textContent = parentName;

@@ -68,7 +68,7 @@
                         <span class="text-xs text-[#525252] dark:text-white/50">Klik tombol di samping untuk masuk ke phpMyAdmin database <code class="font-mono bg-[#E8F0F9] dark:bg-[#12233A] border border-[#E3EAF1] dark:border-[#2A4463] px-1">{{ $db->db_name }}</code> tanpa harus mengetik password.</span>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
-                        <form method="POST" action="{{ rtrim(env('PMA_URL', '#'), '/') }}/index.php" target="_blank" class="shrink-0">
+                        <form method="POST" action="{{ rtrim(config('services.pma.url', '#'), '/') }}/index.php" target="_blank" class="shrink-0">
                             <input type="hidden" name="pma_username" value="{{ $db->db_username }}">
                             <input type="hidden" name="pma_password" value="{{ $db->db_password }}">
                             <input type="hidden" name="server" value="1">
@@ -136,7 +136,7 @@
                         <span class="text-xs text-[#525252] dark:text-white/50">Gunakan kredensial database Anda untuk login ke antarmuka pgAdmin.</span>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
-                        <a href="{{ env('PGA_URL', 'https://pgadmin.ryaze.my.id') }}" target="_blank"
+                        <a href="{{ config('services.pga.url', 'https://pgadmin.ryaze.my.id') }}" target="_blank"
                             class="ui-btn ui-btn-md ui-btn-primary whitespace-nowrap">
                             <i class="fa-solid fa-server"></i>
                             Buka pgAdmin

@@ -5,7 +5,7 @@
     CATATAN PENTING
     Script Alpine ditulis INLINE di dalam container #pjax-container, BUKAN
     lewat @push('scripts'). Navigasi PJAX di resources/views/index.blade.php
-    hanya mengeksekusi ulang <script> yang ada DI DALAM container, lalu memanggil
+    hanya mengeksekusi ulang <script nonce="{{ csp_nonce() }}"> yang ada DI DALAM container, lalu memanggil
     Alpine.initTree() pada elemen [x-data]. Kalau script-nya ada di @push, saat
     user membuka halaman ini lewat klik di sidebar, komponennya tidak pernah
     terdaftar -> x-data="infoUpdateAiWriter" melempar error -> seluruh

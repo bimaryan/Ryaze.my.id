@@ -729,7 +729,7 @@
     </div>
 
     @push('scripts')
-        <script>
+        <script nonce="{{ csp_nonce() }}">
             document.addEventListener('DOMContentLoaded', () => {
                 const revealEls = document.querySelectorAll('.reveal');
                 if ('IntersectionObserver' in window && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -747,7 +747,7 @@
                 }
             });
         </script>
-        <script>
+        <script nonce="{{ csp_nonce() }}">
             document.addEventListener('DOMContentLoaded', () => {
                 const toggleBtn = document.getElementById('ryaze-chat-toggle');
                 const closeBtn = document.getElementById('ryaze-chat-close');

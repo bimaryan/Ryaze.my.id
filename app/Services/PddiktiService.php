@@ -29,7 +29,21 @@ class PddiktiService
     {
         $base = trim((string) Setting::val('pddikti_api_base', self::OFFICIAL_BASE));
 
-        return rtrim($base !== '' ? $base : self::OFFICIAL_BASE, '/');
+        // Setting dikontrol admin, tetapi jangan biarkan nilainya mengarah
+        // ke HTTP polos, kredensial di URL, atau IP privat/loopback (SSRF).
+        $parts = parse_url($base);
+        $host = $parts['host'] ?? '';
+        $isIp = filter_var($host, FILTER_VALIDATE_IP) !== false;
+        $isPrivateIp = $isIp && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+
+        if (($parts['scheme'] ?? '') !== 'https' || $host === ''
+            || isset($parts['user']) || isset($parts['pass'])
+            || $isPrivateIp
+            || (! app()->environment('local') && in_array(strtolower($host), ['localhost', '127.0.0.1', '::1'], true))) {
+            return self::OFFICIAL_BASE;
+        }
+
+        return rtrim($base, '/');
     }
 
     /**
@@ -259,9 +273,10 @@ class PddiktiService
     public function detectStatus(?array $detail): array
     {
         $active = ['label' => 'AKTIF', 'active' => true];
+        $unknown = ['label' => 'STATUS TIDAK DIKETAHUI', 'active' => false];
 
         if (! $detail) {
-            return $active;
+            return $unknown;
         }
 
         foreach (['status_saat_ini', 'status_kuliah', 'status_mahasiswa', 'mhs_status', 'status'] as $key) {
@@ -293,7 +308,9 @@ class PddiktiService
             }
         }
 
-        return $active;
+        // Tidak ada field status yang dikenali: gagal tertutup (fail-closed).
+        // Jangan beri promo ke status yang tidak diketahui.
+        return $unknown;
     }
 
     /**

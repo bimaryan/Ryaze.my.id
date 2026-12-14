@@ -312,7 +312,7 @@
                                 <div class="font-bold mb-1 text-[11px] font-mono uppercase tracking-[0.15em] {{ $msg['role'] == 'user' ? 'text-[#1D5B96] dark:text-[#6BA8DC]' : 'text-[#737373] dark:text-white/40' }}">
                                     {{ $msg['role'] == 'user' ? $order->client->name : 'AI Konsultan' }}
                                 </div>
-                                <div class="text-[#525252] dark:text-white/70 leading-relaxed whitespace-pre-wrap">{!! \Illuminate\Support\Str::markdown($msg['content']) !!}</div>
+                                <div class="text-[#525252] dark:text-white/70 leading-relaxed whitespace-pre-wrap">{!! \Illuminate\Support\Str::markdown($msg['content'], ['html_input' => 'strip', 'allow_unsafe_links' => false]) !!}</div>
                             </div>
                         @endforeach
                     </div>

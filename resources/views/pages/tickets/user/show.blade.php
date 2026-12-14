@@ -139,8 +139,8 @@
 
     </div>
 
-<script type="module" src="https://unpkg.com/emoji-picker-element@1"></script>
-<script type="module">
+<script nonce="{{ csp_nonce() }}" type="module" src="https://unpkg.com/emoji-picker-element@1"></script>
+<script nonce="{{ csp_nonce() }}" type="module">
 (function() {
 
     const chatArea = document.getElementById('chat-messages-area');

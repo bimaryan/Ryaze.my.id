@@ -128,7 +128,7 @@
             @endif
         </div>
 
-        <script>
+        <script nonce="{{ csp_nonce() }}">
             function confirmDelete(button) {
                 Swal.fire({
                     title: 'Hapus Promo?',

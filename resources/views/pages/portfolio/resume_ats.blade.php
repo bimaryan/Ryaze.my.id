@@ -71,7 +71,7 @@
                 </div>
                 <div class="item-subtitle">{{ $exp->company }}</div>
                 <div class="item-desc">
-                    {!! $exp->description !!}
+                    {!! nl2br(e($exp->description)) !!}
                 </div>
             </div>
         @endforeach

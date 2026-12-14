@@ -149,7 +149,7 @@ class TerminateExpiredHosting extends Command
                 exec("kill -9 {$pid} 2>/dev/null || true");
             }
             exec("pm2 delete {$pid} 2>/dev/null || true");
-            exec("pm2 delete \"prod_{$project->id}\" 2>/dev/null || true");
+            exec('pm2 delete ' . escapeshellarg('prod_' . (int) $project->id) . ' 2>/dev/null || true');
         }
     }
 

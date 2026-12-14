@@ -465,7 +465,7 @@
         </x-ui.card>
     </x-ui.page-layout>
 
-    <script>
+    <script nonce="{{ csp_nonce() }}">
         function parseToMB(val) {
             val = val.toString().trim().toLowerCase().replace(/\s+/g, '');
             var num = parseFloat(val);

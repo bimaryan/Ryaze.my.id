@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <!-- Dark mode: set class BEFORE CSS loads to prevent scrollbar FOUC -->
-    <script>
+    <script nonce="{{ csp_nonce() }}">
         (function () {
             var stored = localStorage.getItem('ryaze-theme');
             if (stored === null) {
@@ -54,8 +54,8 @@
 
     @if($gaId)
         <!-- Google tag (gtag.js) -->
-        <script async src="https://www.googletagmanager.com/gtag/js?id={{ $gaId }}"></script>
-        <script>
+        <script nonce="{{ csp_nonce() }}" async src="https://www.googletagmanager.com/gtag/js?id={{ $gaId }}"></script>
+        <script nonce="{{ csp_nonce() }}">
             window.dataLayer = window.dataLayer || [];
             function gtag(){dataLayer.push(arguments);}
             gtag('js', new Date());

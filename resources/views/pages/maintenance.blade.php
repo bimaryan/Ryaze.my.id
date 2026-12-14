@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <script>
+    <script nonce="{{ csp_nonce() }}">
         (function () {
             var stored = localStorage.getItem('ryaze-theme');
             if (stored === null) {

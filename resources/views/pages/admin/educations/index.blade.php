@@ -89,7 +89,7 @@
         </x-ui.card>
     </x-ui.page-layout>
 
-    <script>
+    <script nonce="{{ csp_nonce() }}">
         function confirmDelete(btn) {
             Swal.fire({
                 title: 'Hapus Data?',

@@ -18,7 +18,7 @@ Route::any('/v1/db/{hashid}/{path?}', [\App\Http\Controllers\Api\DatabaseApiCont
 
 // AI Consultation API
 Route::post('/consultation/chat', [\App\Http\Controllers\Api\ConsultationController::class, 'chat'])->middleware('throttle:20,1');
-Route::get('/consultation/history', [\App\Http\Controllers\Api\ConsultationController::class, 'history']);
+Route::get('/consultation/history', [\App\Http\Controllers\Api\ConsultationController::class, 'history'])->middleware('throttle:20,1');
 
 // ── PORTFOLIO REST API (v1) ─────────────────────────────────────
 $portfolioApi = \App\Http\Controllers\Api\PortfolioApiController::class;

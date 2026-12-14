@@ -135,7 +135,7 @@
             <div class="mt-4">{{ $portfolios->links() }}</div>
         </div>
 
-        <script>
+        <script nonce="{{ csp_nonce() }}">
             function confirmDelete(button) {
                 Swal.fire({
                     title: 'Hapus Portofolio?',

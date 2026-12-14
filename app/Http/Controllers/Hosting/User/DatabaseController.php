@@ -48,11 +48,8 @@ class DatabaseController extends Controller
         $redisHost = config('database.redis.default.host', '127.0.0.1');
         $redisPort = config('database.redis.default.port', 6379);
 
-        // Jika Anda menggunakan Redis 6+ dengan ACL, Anda bisa menjalankan perintah ACL SETUSER di sini
-        // $redis = new \Redis();
-        // $redis->connect($redisHost, $redisPort);
-        // $redis->auth(env('REDIS_PASSWORD'));
-        // $redis->rawCommand('ACL', 'SETUSER', $username, 'on', '>'.$password, '~'.$username.'*', '+@all');
+        // TODO: ACL Redis belum diimplementasikan — record dibuat tanpa
+        // menjalankan ACL SETUSER di server Redis.
 
         \App\Models\HostingNosqlDatabase::create([
             'user_id' => Auth::id(),
@@ -217,6 +214,14 @@ class DatabaseController extends Controller
 
         } catch (\PDOException $e) {
             \Log::error('Gagal hapus DB di server MySQL: '.$e->getMessage());
+
+            // Jangan hapus record lokal bila DROP di server gagal: database
+            // masih bisa dipakai/dihapus ulang dari panel.
+            if (request()->expectsJson() || request()->header('Accept') === 'application/json') {
+                return response()->json(['success' => false, 'message' => 'Database gagal dihapus di server. Silakan coba lagi.'], 500);
+            }
+
+            return back()->with('error', 'Database gagal dihapus di server. Silakan coba lagi.');
         }
 
         $database->delete();
@@ -263,7 +268,9 @@ class DatabaseController extends Controller
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_HEADER => true,
                 CURLOPT_FOLLOWLOCATION => false,
-                CURLOPT_SSL_VERIFYPEER => false,
+                // Kredensial DB transit di sini: wajib verifikasi sertifikat TLS.
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_SSL_VERIFYHOST => 2,
                 CURLOPT_TIMEOUT => 10,
                 CURLOPT_COOKIEFILE => '',   // enable cookie engine
                 CURLOPT_COOKIEJAR => '',
@@ -356,7 +363,7 @@ class DatabaseController extends Controller
                     }
                 }
 
-                $response->withCookie(
+                $response = $response->withCookie(
                     cookie($cName, $cVal, 120, $cPath, $cDomain, $cSecure, $cHttpOnly)
                 );
             }
@@ -593,6 +600,8 @@ class DatabaseController extends Controller
 
         } catch (\PDOException $e) {
             \Log::error('Gagal hapus DB di server PostgreSQL: '.$e->getMessage());
+
+            return back()->with('error', 'Database PostgreSQL gagal dihapus di server. Silakan coba lagi.');
         }
 
         $database->delete();

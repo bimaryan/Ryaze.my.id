@@ -397,7 +397,7 @@
 
             async loadHistory() {
                 try {
-                    const response = await fetch('/api/consultation/history?token=' + this.token);
+                    const response = await fetch('/api/consultation/history', { headers: { 'X-Consultation-Token': this.token } });
                     if (response.ok) {
                         const data = await response.json();
                         if (data.history && data.history.length > 0) {

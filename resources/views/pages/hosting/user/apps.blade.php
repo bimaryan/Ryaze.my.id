@@ -374,7 +374,7 @@
         </div>
     </x-ui.page-layout>
 
-    <script>
+    <script nonce="{{ csp_nonce() }}">
         function loadAppLogs(appId) {
             const el = document.getElementById('app-log-' + appId);
             if (!el) return;

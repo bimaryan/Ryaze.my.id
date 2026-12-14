@@ -92,7 +92,7 @@
         if ($profile['instagram']) $sameAs[] = $profile['instagram'];
         if ($sameAs) $jsonLd['sameAs'] = $sameAs;
     @endphp
-    <script type="application/ld+json">{!! json_encode($jsonLd, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}</script>
+    <script nonce="{{ csp_nonce() }}" type="application/ld+json">{!! json_encode($jsonLd, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) !!}</script>
 
     <style nonce="{{ csp_nonce() }}">
         *, *::before, *::after { box-sizing: border-box; }
@@ -1254,7 +1254,7 @@
                                 x-transition:enter-start="opacity-0 scale-95" x-transition:enter-end="opacity-100 scale-100"
                                 data-tags="{{ implode(',', $p->tags ?? []) }}">
 
-                                <div class="pf-img-wrap cursor-pointer" @click='openProject({!! json_encode($projectData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) !!})'>
+                                <div class="pf-img-wrap cursor-pointer" @click='openProject({!! json_encode($projectData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) !!})'>
                                     @if($p->image_path)
                                         <img src="{{ asset('storage/' . $p->image_path) }}" alt="{{ $p->title }}" loading="lazy" decoding="async" width="600" height="400">
                                     @else
@@ -1290,7 +1290,7 @@
                                             @endforeach
                                         </div>
                                     @endif
-                                    <h3 class="text-sm font-bold text-slate-900 dark:text-white leading-snug mb-2 cursor-pointer" @click='openProject({!! json_encode($projectData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) !!})'>{{ $p->title }}</h3>
+                                    <h3 class="text-sm font-bold text-slate-900 dark:text-white leading-snug mb-2 cursor-pointer" @click='openProject({!! json_encode($projectData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) !!})'>{{ $p->title }}</h3>
                                     <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed flex-1 line-clamp-3">{{ $p->description }}</p>
 
                                     @if($p->link_copyright)

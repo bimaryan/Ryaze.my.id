@@ -89,7 +89,6 @@ Route::middleware(['throttle:10,1'])->group(function () {
     Route::get('/register', [AuthController::class, 'registerindex'])->name('register');
     Route::post('/login', [AuthController::class, 'loginProcess'])->name('login.process');
     Route::post('/register', [AuthController::class, 'registerProcess'])->name('register.process');
-    Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
     // Google OAuth Routes
     Route::get('/auth/google', [\App\Http\Controllers\Auth\GoogleController::class, 'redirectToGoogle'])->name('auth.google');
@@ -173,12 +172,12 @@ Route::middleware('auth')->group(function () {
         $request->user()->sendEmailVerificationNotification();
         return back()->with('success', 'Link verifikasi telah dikirim ulang ke email Anda!');
     })->middleware(['throttle:6,1'])->name('verification.send');
-    // ── WALLET & AFFILIATE ───────────────────────────────────────
-    Route::get('/user/wallet', [\App\Http\Controllers\WalletController::class, 'history'])->name('user.wallet.history');
-    Route::post('/user/wallet/topup', [\App\Http\Controllers\WalletController::class, 'topUp'])->name('user.wallet.topup');
-    Route::get('/user/wallet/withdraw', [\App\Http\Controllers\WalletController::class, 'withdrawForm'])->name('user.wallet.withdraw');
-    Route::post('/user/wallet/withdraw', [\App\Http\Controllers\WalletController::class, 'withdrawProcess'])->name('user.wallet.withdraw.process');
-    Route::get('/user/affiliate', [\App\Http\Controllers\AffiliateController::class, 'dashboard'])->name('user.affiliate.dashboard');
+    // ── WALLET & AFFILIATE (wajib email terverifikasi, sama seperti grup role) ──
+    Route::get('/user/wallet', [\App\Http\Controllers\WalletController::class, 'history'])->middleware('verified')->name('user.wallet.history');
+    Route::post('/user/wallet/topup', [\App\Http\Controllers\WalletController::class, 'topUp'])->middleware('verified')->name('user.wallet.topup');
+    Route::get('/user/wallet/withdraw', [\App\Http\Controllers\WalletController::class, 'withdrawForm'])->middleware('verified')->name('user.wallet.withdraw');
+    Route::post('/user/wallet/withdraw', [\App\Http\Controllers\WalletController::class, 'withdrawProcess'])->middleware('verified')->name('user.wallet.withdraw.process');
+    Route::get('/user/affiliate', [\App\Http\Controllers\AffiliateController::class, 'dashboard'])->middleware('verified')->name('user.affiliate.dashboard');
 
     // ── LOGOUT ───────────────────────────────────────────────────
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
@@ -481,7 +480,7 @@ Route::middleware('auth')->group(function () {
             Route::post('user/hosting/projects/{hashid}/restore', [DashboardController::class, 'uploadBackup'])->name('user_hosting.backup.upload');
         // Env Manager
             Route::get('user/hosting/projects/{hashid}/env', [DashboardController::class, 'editEnv'])->name('user_hosting.env.edit');
-            Route::put('user/hosting/projects/{hashid}/env', [DashboardController::class, 'updateEnv'])->name('user_hosting.env.update');
+            Route::put('user/hosting/projects/{hashid}/env', [DashboardController::class, 'updateEnv'])->name('user_hosting.env.update.put');
         // Apk Builder
             Route::get('user/hosting/apk', [\App\Http\Controllers\Hosting\User\ApkBuilderController::class, 'index'])->name('user_hosting.apk.index');
             Route::get('user/hosting/apk/create', [\App\Http\Controllers\Hosting\User\ApkBuilderController::class, 'create'])->name('user_hosting.apk.create');

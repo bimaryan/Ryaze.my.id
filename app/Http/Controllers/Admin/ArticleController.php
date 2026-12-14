@@ -64,6 +64,7 @@ class ArticleController extends Controller
         ]);
 
         $data = $request->except(['cover_image', 'tags']);
+        $data['body'] = $this->sanitizeBody((string) ($data['body'] ?? ''));
         $data['user_id'] = Auth::id();
         $data['is_featured'] = $request->has('is_featured');
 
@@ -152,6 +153,7 @@ class ArticleController extends Controller
         ]);
 
         $data = $request->except(['cover_image', 'tags']);
+        $data['body'] = $this->sanitizeBody((string) ($data['body'] ?? ''));
         $data['is_featured'] = $request->has('is_featured');
 
         // Tags
@@ -178,6 +180,31 @@ class ArticleController extends Controller
 
         return redirect()->route('superadmin.articles.index')
             ->with('success', 'Artikel berhasil diperbarui.');
+    }
+
+    /**
+     * Bersihkan HTML artikel dari tag/atribut berbahaya sebelum disimpan.
+     * Body dirender mentah di halaman publik & editor admin, jadi script,
+     * handler on* dan URL javascript: tidak boleh lolos.
+     */
+    private function sanitizeBody(string $html): string
+    {
+        // Buang blok berbahaya beserta isinya.
+        $html = preg_replace('#<(script|style|iframe|object|embed|form|noscript|template|svg|math)\b[^>]*>.*?</\1\s*>#is', '', $html) ?? $html;
+        $html = preg_replace('#<(script|style|iframe|object|embed|form|noscript|template|svg|math)\b[^>]*/>#is', '', $html) ?? $html;
+
+        $allowed = '<p><br><b><strong><i><em><u><s><ul><ol><li><h1><h2><h3><h4><h5><h6>'
+            . '<blockquote><a><img><table><thead><tbody><tr><th><td><span><div><pre><code><hr><sub><sup><small>';
+        $html = strip_tags($html, $allowed);
+
+        // Buang event handler (onclick, onerror, ...) dan style.
+        $html = preg_replace('/\son\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $html) ?? $html;
+        $html = preg_replace('/\sstyle\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $html) ?? $html;
+
+        // Netralkan URL skema berbahaya.
+        $html = preg_replace('/\s(href|src)\s*=\s*("|\')\s*(javascript:|data\s*:\s*text\/html|vbscript:)[^"\']*\2/i', ' $1="#"', $html) ?? $html;
+
+        return $html;
     }
 
     public function destroy($hashid)

@@ -246,26 +246,30 @@ class DashboardController extends Controller
         $rootPass = config('services.panel_mysql.root_password');
         $mysqlHost = config('services.panel_mysql.host', '1Panel-mysql-KZAi');
 
-        if ($rootPass) {
-            try {
-                $pdo = new \PDO("mysql:host={$mysqlHost};port=3306", 'root', $rootPass);
-                $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        if (! $rootPass) {
+            return back()->with('error', 'Konfigurasi MySQL panel belum diatur, database tidak dapat dihapus dari server.');
+        }
 
-                $pdo->exec("DROP DATABASE IF EXISTS `$database->db_name`");
+        try {
+            $pdo = new \PDO("mysql:host={$mysqlHost};port=3306", 'root', $rootPass);
+            $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
 
-                // Check if there are other databases using this username
-                $otherDatabasesUsingSameUsername = HostingDatabase::where('db_username', $database->db_username)
-                    ->where('id', '!=', $database->id)
-                    ->exists();
+            $pdo->exec("DROP DATABASE IF EXISTS `$database->db_name`");
 
-                if (! $otherDatabasesUsingSameUsername) {
-                    $pdo->exec("DROP USER IF EXISTS '$database->db_username'@'%'");
-                }
+            // Check if there are other databases using this username
+            $otherDatabasesUsingSameUsername = HostingDatabase::where('db_username', $database->db_username)
+                ->where('id', '!=', $database->id)
+                ->exists();
 
-                $pdo->exec('FLUSH PRIVILEGES');
-            } catch (\PDOException $e) {
-                \Log::error('Gagal hapus DB di server MySQL: '.$e->getMessage());
+            if (! $otherDatabasesUsingSameUsername) {
+                $pdo->exec("DROP USER IF EXISTS '$database->db_username'@'%'");
             }
+
+            $pdo->exec('FLUSH PRIVILEGES');
+        } catch (\PDOException $e) {
+            \Log::error('Gagal hapus DB di server MySQL: '.$e->getMessage());
+
+            return back()->with('error', 'Database gagal dihapus di server. Silakan coba lagi.');
         }
 
         $database->delete();
@@ -293,20 +297,20 @@ class DashboardController extends Controller
             if (in_array($project->framework, ['node', 'nextjs'], true) && ($nodeApp = $project->nodeApp)) {
                 app(\App\Services\NodeAppService::class)->stop($nodeApp);
             } else {
-                $pm2Name = "prod_{$project->id}";
+                $pm2Name = 'prod_' . (int) $project->id;
                 $isWindows = strtoupper(substr(PHP_OS, 0, 3)) === 'WIN';
 
                 if ($isWindows) {
-                    exec("pm2 delete \"{$pm2Name}\" 2>nul");
+                    exec('pm2 delete ' . escapeshellarg($pm2Name) . ' 2>nul');
                 } else {
-                    exec("docker exec -u root 1Panel-php8-aJQI sh -c 'pm2 delete \"{$pm2Name}\" 2>/dev/null || true'");
+                    exec("docker exec -u root 1Panel-php8-aJQI sh -c 'pm2 delete {$pm2Name} 2>/dev/null || true'");
                 }
 
-                if (! empty($project->dev_pid)) {
+                if (! empty($project->dev_pid) && preg_match('/^[A-Za-z0-9._-]+$/', (string) $project->dev_pid)) {
                     if ($isWindows) {
-                        exec("pm2 delete \"{$project->dev_pid}\" 2>nul");
+                        exec('pm2 delete ' . escapeshellarg((string) $project->dev_pid) . ' 2>nul');
                     } else {
-                        exec("docker exec -u root 1Panel-php8-aJQI sh -c 'pm2 delete \"{$project->dev_pid}\" 2>/dev/null || true'");
+                        exec("docker exec -u root 1Panel-php8-aJQI sh -c 'pm2 delete {$project->dev_pid} 2>/dev/null || true'");
                     }
                 }
 
@@ -352,11 +356,12 @@ class DashboardController extends Controller
                 if ($isWindows) {
                     $ecosystemFile = "{$projectDir}/.ryaze-pm2.js";
                     if (file_exists($ecosystemFile)) {
-                        exec("cd \"{$projectDir}\" && npx pm2 start .ryaze-pm2.js");
+                        exec('cd /D ' . escapeshellarg($projectDir) . ' && npx pm2 start .ryaze-pm2.js');
                     }
                 } else {
                     $ecosystemFile = "{$projectDir}/.ryaze-pm2.js";
-                    if (file_exists($ecosystemFile)) {
+                    // Subdomain hanya boleh berisi huruf/angka/- sebelum masuk shell.
+                    if (file_exists($ecosystemFile) && preg_match('/^[a-z0-9-]+$/', $subdomain)) {
                         exec("docker exec -u root 1Panel-php8-aJQI sh -c 'cd /clients/{$subdomain} && pm2 start .ryaze-pm2.js'");
                     }
                 }

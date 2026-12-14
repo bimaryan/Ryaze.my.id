@@ -24,9 +24,11 @@ class SshClientService
         foreach (['', '/pending', '/done'] as $dir) {
             $path = $base.$dir;
             if (!is_dir($path)) {
-                @mkdir($path, 0777, true);
+                @mkdir($path, 0770, true);
             }
-            @chmod($path, 0777);
+            // Job berisi password SSH plaintext: batasi ke owner+group saja.
+            // Daemon & worker berjalan sebagai root sehingga tetap bisa akses.
+            @chmod($path, 0770);
         }
         return $base;
     }
@@ -256,6 +258,7 @@ class SshClientService
 
         $tmp = $base.'/pending/'.$id.'.tmp';
         file_put_contents($tmp, json_encode($payload));
+        @chmod($tmp, 0660);
         rename($tmp, $base.'/pending/'.$id.'.json');
 
         $resultFile = $base.'/done/'.$id.'.json';

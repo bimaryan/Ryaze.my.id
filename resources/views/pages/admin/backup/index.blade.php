@@ -151,7 +151,7 @@
             </div>
         </div>
 
-        <script>
+        <script nonce="{{ csp_nonce() }}">
             function swConfirm(title, text, icon = 'warning') {
                 return Swal.fire({
                     title,

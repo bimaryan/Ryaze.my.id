@@ -56,7 +56,7 @@
                                         <div class="text-[11px] text-slate-400 dark:text-slate-500 mt-1"><i class="fa-regular fa-calendar mr-1"></i> {{ $db->created_at->format('d M Y') }}</div>
                                     </div>
                                     <div class="flex items-center gap-2">
-                                        <form method="POST" action="{{ rtrim(env('PMA_URL', '#'), '/') }}/index.php" target="_blank" class="inline-block">
+                                        <form method="POST" action="{{ rtrim(config('services.pma.url', '#'), '/') }}/index.php" target="_blank" class="inline-block">
                                             <input type="hidden" name="pma_username" value="{{ $user->db_username }}">
                                             <input type="hidden" name="pma_password" value="{{ $user->db_password_decrypted ?? '' }}">
                                             <input type="hidden" name="server" value="1">
