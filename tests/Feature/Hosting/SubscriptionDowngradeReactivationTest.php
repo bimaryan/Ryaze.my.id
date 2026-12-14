@@ -33,15 +33,15 @@ class SubscriptionDowngradeReactivationTest extends TestCase
     /**
      * @return HostingProject[]
      */
-    private function suspendedProjects(User $user, int $count): array
+    private function suspendedProjects(User $user, int $count, string $prefix = 'app'): array
     {
         $projects = [];
         for ($i = 1; $i <= $count; $i++) {
             $projects[] = HostingProject::create([
                 'user_id'      => $user->id,
-                'project_name' => 'app-' . $i,
+                'project_name' => $prefix . '-' . $i,
                 'framework'    => 'html',
-                'ryaze_domain' => 'app-' . $i . '.ryaze.my.id',
+                'ryaze_domain' => $prefix . '-' . $i . '.ryaze.my.id',
                 'status'       => 'suspended',
             ]);
         }
@@ -84,7 +84,7 @@ class SubscriptionDowngradeReactivationTest extends TestCase
     public function test_already_active_projects_consume_the_new_plan_quota(): void
     {
         $user = $this->makeUser();
-        foreach ($this->suspendedProjects($user, 4) as $project) {
+        foreach ($this->suspendedProjects($user, 4, 'live') as $project) {
             $project->update(['status' => 'active']);
         }
         $this->suspendedProjects($user, 16);

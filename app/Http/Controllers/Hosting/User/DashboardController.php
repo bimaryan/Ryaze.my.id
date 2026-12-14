@@ -137,8 +137,8 @@ class DashboardController extends Controller
     {
         $sourceType = $request->input('source_type', 'repo');
         Log::info('Store method called', [
-            'source_type' => $sourceType,
-            'all_input' => $request->all(),
+            'source_type'  => $sourceType,
+            'project_name' => $request->input('project_name'),
         ]);
 
         $availableFrameworks = Setting::val('available_frameworks', 'html,php,laravel,react,nextjs,node,vue');
@@ -463,6 +463,9 @@ class DashboardController extends Controller
     public function ideChat(Request $request, $hashid, IdeChatService $chatService)
     {
         $project = $this->getValidProject($hashid);
+        if ($deny = $this->denyViewerWrite($project, true)) {
+            return $deny;
+        }
 
         $result = $chatService->processChat(
             $project,
@@ -489,6 +492,10 @@ class DashboardController extends Controller
     public function createIdeChat(Request $request, $hashid, IdeChatService $chatService)
     {
         $project = $this->getValidProject($hashid);
+        if ($deny = $this->denyViewerWrite($project, true)) {
+            return $deny;
+        }
+
         $chat = $chatService->createChat($project);
 
         return response()->json(['chat_id' => $chat->hashid]);
@@ -505,6 +512,10 @@ class DashboardController extends Controller
     public function deleteIdeChat(Request $request, $hashid, $chatId, IdeChatService $chatService)
     {
         $project = $this->getValidProject($hashid);
+        if ($deny = $this->denyViewerWrite($project, true)) {
+            return $deny;
+        }
+
         $chatService->deleteChat($project, $chatId);
 
         return response()->json(['ok' => true]);
@@ -576,241 +587,6 @@ class DashboardController extends Controller
         return response()->json(['results' => $results]);
     }
 
-    /**
-     * Mengeksekusi operasi file yang diminta AI (agentic coding).
-     * Memakai path jail + proteksi file yang sama seperti saveFile.
-     */
-    private function executeAiFileOps(string $reply, HostingProject $project, string $projectDir): array
-    {
-        $results = [];
-        if (preg_match('/<<FILE_OPS>>(.*?)<<END_FILE_OPS>>/s', $reply, $m)) {
-            $ops = json_decode(trim($m[1]), true);
-            if (! is_array($ops)) {
-                return [['action' => 'parse', 'path' => '', 'status' => 'error', 'message' => 'Format FILE_OPS tidak valid (JSON rusak).']];
-            }
-
-            $projectRootDir = rtrim($projectDir, '/\\');
-            $ops = array_slice($ops, 0, 15);
-
-            foreach ($ops as $op) {
-                $action = $op['action'] ?? '';
-                $relPath = trim((string) ($op['path'] ?? ''), '/');
-                $relPath = str_replace('\\', '/', $relPath);
-
-                if (! in_array($action, ['write', 'mkdir', 'append', 'rename', 'delete'], true) || $relPath === '' || str_contains($relPath, '..')) {
-                    $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Operasi ditolak: path atau aksi tidak valid.'];
-
-                    continue;
-                }
-
-                $target = $projectRootDir.'/'.$relPath;
-                if (strpos($target, $projectRootDir.'/') !== 0) {
-                    $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Operasi ditolak: di luar direktori project.'];
-
-                    continue;
-                }
-
-                try {
-                    // ── mkdir ──
-                    if ($action === 'mkdir') {
-                        if (is_dir($target)) {
-                            $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'info', 'message' => 'Folder sudah ada.'];
-
-                            continue;
-                        }
-                        if (! @mkdir($target, 0770, true)) {
-                            $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Gagal membuat folder (cek permission Linux).'];
-
-                            continue;
-                        }
-                        @chmod($target, 0770);
-                        $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'success', 'message' => 'Folder dibuat.'];
-
-                        continue;
-                    }
-
-                    // ── rename ──
-                    if ($action === 'rename') {
-                        $newRel = trim((string) ($op['new_path'] ?? ''), '/');
-                        $newRel = str_replace('\\', '/', $newRel);
-                        if ($newRel === '' || str_contains($newRel, '..')) {
-                            $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'new_path tidak valid.'];
-
-                            continue;
-                        }
-                        $newTarget = $projectRootDir.'/'.$newRel;
-                        if (strpos($newTarget, $projectRootDir.'/') !== 0) {
-                            $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Operasi ditolak: di luar direktori project.'];
-
-                            continue;
-                        }
-                        if (in_array(basename($target), $this->protectedFiles)) {
-                            $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'File sistem ini tidak dapat diubah.'];
-
-                            continue;
-                        }
-                        if (! file_exists($target) && ! is_dir($target)) {
-                            $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Target tidak ditemukan.'];
-
-                            continue;
-                        }
-                        $parent = dirname($newTarget);
-                        if (! is_dir($parent) && ! @mkdir($parent, 0770, true)) {
-                            $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Gagal membuat folder tujuan.'];
-
-                            continue;
-                        }
-                        if (! @rename($target, $newTarget)) {
-                            $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Gagal rename/memindahkan (cek permission Linux).'];
-
-                            continue;
-                        }
-                        $results[] = ['action' => $action, 'path' => $newRel, 'status' => 'success', 'message' => "Dipindah dari {$relPath}."];
-
-                        continue;
-                    }
-
-                    // ── delete ──
-                    if ($action === 'delete') {
-                        if (in_array(basename($target), $this->protectedFiles)) {
-                            $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'File sistem ini tidak dapat dihapus.'];
-
-                            continue;
-                        }
-                        if (is_file($target)) {
-                            if (@unlink($target)) {
-                                $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'success', 'message' => 'File dihapus.'];
-                            } else {
-                                $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Gagal menghapus file (cek permission Linux).'];
-                            }
-                        } elseif (is_dir($target)) {
-                            $entries = array_merge(glob($target.'/*') ?: [], glob($target.'/.*') ?: []);
-                            $entries = array_filter($entries, fn ($p) => ! in_array(basename($p), ['.', '..'], true));
-                            if (! empty($entries)) {
-                                $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Folder tidak kosong, tidak bisa dihapus.'];
-                            } elseif (@rmdir($target)) {
-                                $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'success', 'message' => 'Folder kosong dihapus.'];
-                            } else {
-                                $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Gagal menghapus folder (cek permission Linux).'];
-                            }
-                        } else {
-                            $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'info', 'message' => 'Target tidak ditemukan (sudah terhapus?).'];
-                        }
-
-                        continue;
-                    }
-
-                    // ── write / append ──
-                    if (in_array(basename($target), $this->protectedFiles)) {
-                        $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'File sistem ini tidak dapat diubah.'];
-
-                        continue;
-                    }
-
-                    $content = (string) ($op['content'] ?? '');
-                    if (strlen($content) > 500000) {
-                        $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Ukuran file terlalu besar (maks 500KB).'];
-
-                        continue;
-                    }
-
-                    $parent = dirname($target);
-                    if (! is_dir($parent) && ! @mkdir($parent, 0770, true)) {
-                        $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Gagal membuat folder induk (cek permission Linux).'];
-
-                        continue;
-                    }
-
-                    if ($action === 'append' && ! file_exists($target)) {
-                        $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'File target tidak ditemukan (gunakan write untuk membuat baru).'];
-
-                        continue;
-                    }
-
-                    $oldSize = file_exists($target) ? filesize($target) : 0;
-                    $newSize = $action === 'append' ? $oldSize + strlen($content) : strlen($content);
-                    if ($newSize > $oldSize && ! $this->checkDiskQuota($project, $newSize - $oldSize)) {
-                        $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Penyimpanan Penuh! Kuota disk Anda sudah habis.'];
-
-                        continue;
-                    }
-
-                    @chmod($parent, 0770);
-                    $written = $action === 'append'
-                        ? @file_put_contents($target, $content, FILE_APPEND)
-                        : @file_put_contents($target, $content);
-                    if ($written === false) {
-                        $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Gagal menulis file (cek permission Linux).'];
-
-                        continue;
-                    }
-                    @chmod($target, 0660);
-                    $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'success', 'message' => $action === 'append' ? 'Konten ditambahkan.' : 'File berhasil ditulis.'];
-                } catch (\Throwable $e) {
-                    Log::warning('AI FILE_OPS exception: '.$e->getMessage());
-                    $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Kesalahan sistem saat mengeksekusi operasi.'];
-                }
-            }
-        }
-
-        return $results;
-    }
-
-    /**
-     * Membangun snapshot struktur file project (terbatas kedalaman & jumlah)
-     * agar AI agent tahu path mana yang valid saat bekerja dengan FILE_OPS.
-     */
-    private function buildProjectTree(string $projectDir, int $maxDepth = 4, int $maxLines = 100): string
-    {
-        $skipDirs = ['vendor', 'node_modules', '.git', 'storage', 'public/build', '.cache', '.idea', '.vscode', 'bootstrap/cache'];
-        $lines = [];
-        $count = 0;
-
-        $walk = function (string $dir, int $depth) use (&$walk, &$lines, &$count, $maxDepth, $maxLines, $skipDirs, $projectDir) {
-            if ($count >= $maxLines || $depth > $maxDepth) {
-                return;
-            }
-            $entries = @scandir($dir) ?: [];
-            $entries = array_diff($entries, ['.', '..']);
-            usort($entries, function ($a, $b) use ($dir) {
-                $aIsDir = is_dir($dir.'/'.$a);
-                $bIsDir = is_dir($dir.'/'.$b);
-                if ($aIsDir !== $bIsDir) {
-                    return $aIsDir ? -1 : 1;
-                }
-
-                return strcasecmp($a, $b);
-            });
-
-            foreach ($entries as $entry) {
-                if ($count >= $maxLines) {
-                    return;
-                }
-                $full = $dir.'/'.$entry;
-                $rel = str_replace($projectDir.'/', '', $full);
-                if (is_dir($full)) {
-                    if (in_array($rel, $skipDirs, true)) {
-                        continue;
-                    }
-                    $lines[] = $rel.'/';
-                    $count++;
-                    $walk($full, $depth + 1);
-                } else {
-                    $lines[] = $rel;
-                    $count++;
-                }
-            }
-        };
-
-        $walk($projectDir, 0);
-
-        if ($count >= $maxLines) {
-            $lines[] = '... (terpotong)';
-        }
-
-        return implode("\n", $lines);
-    }
-
     public function ideSearch(Request $request, $hashid)
     {
         $project = $this->getValidProject($hashid);
@@ -829,11 +605,12 @@ class DashboardController extends Controller
 
         $caseFlag = $matchCase ? '' : '-i';
         $escapedQuery = escapeshellarg($query);
+        $escapedPattern = escapeshellarg('*' . $query . '*');
         $escapedDir = escapeshellarg($projectRootDir);
 
         // 1. Cari nama file & folder yang cocok dengan query
         $nameResults = [];
-        $findCmd = "find {$escapedDir} -iname '*{$escapedQuery}*' -not -path '*/node_modules/*' -not -path '*/vendor/*' -not -path '*/.git/*' -not -path '*/storage/*' -not -path '*/.next/*' -not -path '*/dist/*' | head -n 30";
+        $findCmd = "find {$escapedDir} -iname {$escapedPattern} -not -path '*/node_modules/*' -not -path '*/vendor/*' -not -path '*/.git/*' -not -path '*/storage/*' -not -path '*/.next/*' -not -path '*/dist/*' | head -n 30";
         $findOutput = shell_exec($findCmd);
         if ($findOutput) {
             foreach (explode("\n", trim($findOutput)) as $path) {
@@ -841,7 +618,7 @@ class DashboardController extends Controller
                     continue;
                 }
                 $fullPath = rtrim($path, '/');
-                if (strpos($fullPath, $projectRootDir) !== 0) {
+                if (! $this->pathIsInside($projectRootDir, $fullPath)) {
                     continue;
                 }
                 $relativePath = str_replace($projectRootDir.'/', '', $fullPath);
@@ -877,7 +654,7 @@ class DashboardController extends Controller
                     $content = $parts[2];
 
                     // Ensure the result is within project scope
-                    if (strpos($fullPath, $projectRootDir) === 0) {
+                    if ($this->pathIsInside($projectRootDir, $fullPath)) {
                         $relativePath = str_replace($projectRootDir.'/', '', $fullPath);
                         $results[] = [
                             'path' => $relativePath,
@@ -913,7 +690,7 @@ class DashboardController extends Controller
             $targetDir = ($realTarget !== false) ? $realTarget : $projectRootDir.DIRECTORY_SEPARATOR.$requestPath;
         }
 
-        if ($targetDir === false || strpos(str_replace('\\', '/', $targetDir), str_replace('\\', '/', $projectRootDir)) !== 0) {
+        if ($targetDir === false || ! $this->pathIsInside($projectRootDir, $targetDir)) {
             return response()->json(['error' => 'Akses ditolak! Anda mencoba keluar dari root direktori.'], 403);
         }
 
@@ -967,7 +744,7 @@ class DashboardController extends Controller
         $targetFile = realpath($projectRootDir.'/'.$requestPath);
 
         // Validasi Anti-Traversal & pastikan itu adalah file (bukan folder)
-        if ($targetFile === false || strpos($targetFile, $projectRootDir) !== 0 || is_dir($targetFile)) {
+        if ($targetFile === false || ! $this->pathIsInside($projectRootDir, $targetFile) || is_dir($targetFile)) {
             return response()->json(['error' => 'File tidak valid atau akses ditolak.'], 403);
         }
 
@@ -986,7 +763,6 @@ class DashboardController extends Controller
     // 4. BARU: Method untuk menyimpan file yang diedit
     public function saveFile(Request $request, $hashid)
     {
-        \Log::info("saveFile route hit! hashid: {$hashid}, path: ".$request->input('path'));
         $project = $this->getValidProject($hashid);
         if ($deny = $this->denyViewerWrite($project, true)) {
             return $deny;
@@ -996,7 +772,7 @@ class DashboardController extends Controller
         $requestPath = trim($request->input('path', ''), '/');
         $targetFile = realpath($projectRootDir.'/'.$requestPath);
 
-        if ($targetFile === false || strpos($targetFile, $projectRootDir) !== 0 || is_dir($targetFile)) {
+        if ($targetFile === false || ! $this->pathIsInside($projectRootDir, $targetFile) || is_dir($targetFile)) {
             return response()->json(['error' => 'File tidak valid atau akses ditolak.'], 403);
         }
 
@@ -1381,29 +1157,15 @@ class DashboardController extends Controller
     private function getValidTargetPath($project, $requestPath)
     {
         $projectRootDir = $this->getProjectRootDir($project);
-
-        // Gabungkan path
         $fullPath = $projectRootDir.'/'.trim($requestPath, '/');
 
-        // Pengecekan realpath untuk Anti-Directory Traversal
-        $realTarget = realpath($fullPath);
-
-        // Jika file belum ada (kasus Create File), realpath akan false.
-        // Kita izinkan jika parent directory-nya valid.
-        if ($realTarget === false) {
-            $parentDir = realpath(dirname($fullPath));
-            if ($parentDir === false || strpos($parentDir, $projectRootDir) !== 0) {
-                return false;
-            }
-
-            return $fullPath;
-        }
-
-        if (strpos($realTarget, $projectRootDir) !== 0) {
+        // Validasi dengan realpath + boundary separator (bukan prefix string).
+        // File yang belum ada divalidasi lewat direktori induknya.
+        if (! $this->pathIsInside($projectRootDir, $fullPath)) {
             return false;
         }
 
-        return $realTarget;
+        return realpath($fullPath) ?: $fullPath;
     }
 
     // Memperbarui file .env
@@ -1634,7 +1396,8 @@ PHP;
             $zoneId = $zoneReq->json('result.0.id');
         }
 
-        Log::info("CF Vars: zone=$zoneId, token=$apiToken, tunnel=$tunnelUrl");
+        // Jangan pernah menulis API token ke log.
+        Log::info('Cloudflare DevServer DNS lookup', ['zone_id' => $zoneId]);
 
         if ($zoneId && $apiToken && $tunnelUrl) {
             $existing = Http::withToken($apiToken)->get("https://api.cloudflare.com/client/v4/zones/{$zoneId}/dns_records", ['type' => 'CNAME', 'name' => $domainName]);
@@ -1646,9 +1409,9 @@ PHP;
                     'proxied' => true,
                     'ttl' => 1,
                 ]);
-                Log::info('Cloudflare DevServer DNS created: '.$resp->body());
+                Log::info('Cloudflare DevServer DNS created', ['status' => $resp->status()]);
             } else {
-                Log::info('Cloudflare DevServer DNS exists or error: '.$existing->body());
+                Log::info('Cloudflare DevServer DNS exists or lookup failed', ['status' => $existing->status()]);
             }
         }
 
@@ -3054,5 +2817,32 @@ PHP;
         $real = realpath($baseDir);
 
         return $real !== false ? $real : $baseDir;
+    }
+
+    /**
+     * Cek bahwa $target berada di dalam $root.
+     * Memakai realpath + boundary separator agar prefix seperti
+     * "/clients/abc" tidak menganggap "/clients/abcd" sebagai di dalam.
+     */
+    private function pathIsInside(string $root, string $target): bool
+    {
+        $rootReal = realpath($root);
+        if ($rootReal === false) {
+            return false;
+        }
+
+        // Target belum ada (create file): Validasi lewat direktori induk.
+        $targetReal = realpath($target);
+        if ($targetReal === false) {
+            $targetReal = realpath(dirname($target));
+        }
+        if ($targetReal === false) {
+            return false;
+        }
+
+        $rootReal = rtrim(str_replace('\\', '/', $rootReal), '/');
+        $targetReal = rtrim(str_replace('\\', '/', $targetReal), '/');
+
+        return $targetReal === $rootReal || str_starts_with($targetReal, $rootReal.'/');
     }
 }

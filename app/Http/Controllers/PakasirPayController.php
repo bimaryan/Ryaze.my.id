@@ -13,7 +13,7 @@ class PakasirPayController extends Controller
      */
     public function pay(Request $request)
     {
-        $orderId = (string) $request->query('order_id');
+        $orderId = (string) $request->input('order_id');
 
         if ($orderId === '' || strlen($orderId) > 64) {
             abort(400);

@@ -59,7 +59,16 @@ class BuildApkJob implements ShouldQueue
             
             // Buat android.keystore dummy agar build release bisa jalan
             if (! file_exists($workDir.'/android.keystore')) {
-                shell_exec("keytool -genkey -v -keystore {$workDir}/android.keystore -alias {$alias} -keyalg RSA -keysize 2048 -validity 10000 -storepass {$storepass} -keypass {$keypass} -dname \"CN=Ryaze, OU=Hosting, O=Ryaze, L=Jakarta, ST=DKI Jakarta, C=ID\"");
+                // Fitur APK tidak dipakai lagi, tetapi jangan biarkan field user
+                // (alias/password) menembus shell. Escape semua argumen.
+                $keytoolCmd = 'keytool -genkey -v'
+                    . ' -keystore ' . escapeshellarg($workDir . '/android.keystore')
+                    . ' -alias ' . escapeshellarg((string) $alias)
+                    . ' -keyalg RSA -keysize 2048 -validity 10000'
+                    . ' -storepass ' . escapeshellarg((string) $storepass)
+                    . ' -keypass ' . escapeshellarg((string) $keypass)
+                    . ' -dname ' . escapeshellarg('CN=Ryaze, OU=Hosting, O=Ryaze, L=Jakarta, ST=DKI Jakarta, C=ID');
+                shell_exec($keytoolCmd);
             }
 
             $manifest = [

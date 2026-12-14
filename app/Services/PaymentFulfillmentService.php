@@ -316,7 +316,7 @@ class PaymentFulfillmentService
 
     private function fulfillHostingSubscription(string $invoiceNumber, string $method): bool
     {
-        $payment = HostingPayment::where('invoice_number', $invoiceNumber)->first();
+        $payment = HostingPayment::where('invoice_number', $invoiceNumber)->lockForUpdate()->first();
         if (!$payment) return false;
 
         if ($payment->status === 'paid') return true;
@@ -412,7 +412,7 @@ class PaymentFulfillmentService
 
     private function fulfillHostingStorageUpgrade(string $invoiceNumber, string $method): bool
     {
-        $payment = HostingPayment::where('invoice_number', $invoiceNumber)->first();
+        $payment = HostingPayment::where('invoice_number', $invoiceNumber)->lockForUpdate()->first();
         if (!$payment) return false;
 
         if ($payment->status === 'paid') return true;
@@ -435,7 +435,7 @@ class PaymentFulfillmentService
 
     private function fulfillWalletTopUp(string $referenceId, string $method): bool
     {
-        $tx = WalletTransaction::where('reference_id', $referenceId)->first();
+        $tx = WalletTransaction::where('reference_id', $referenceId)->lockForUpdate()->first();
         if (!$tx) return false;
 
         if ($tx->status === 'completed') return true;
@@ -456,7 +456,7 @@ class PaymentFulfillmentService
 
     private function fulfillDigitalProduct(string $orderId, string $method): bool
     {
-        $purchase = DigitalPurchase::where('order_id', $orderId)->first();
+        $purchase = DigitalPurchase::where('order_id', $orderId)->lockForUpdate()->first();
         if (!$purchase) return false;
 
         if ($purchase->status === 'paid') return true;
@@ -471,7 +471,7 @@ class PaymentFulfillmentService
 
     private function fulfillTip(string $orderId, string $method): bool
     {
-        $tip = Tip::where('order_id', $orderId)->first();
+        $tip = Tip::where('order_id', $orderId)->lockForUpdate()->first();
         if (!$tip) return false;
 
         if ($tip->status === 'completed') return true;
@@ -486,7 +486,7 @@ class PaymentFulfillmentService
 
     private function fulfillJokiPayment(string $invoiceNumber, string $method): bool
     {
-        $payment = JokiPayment::where('invoice_number', $invoiceNumber)->first();
+        $payment = JokiPayment::where('invoice_number', $invoiceNumber)->lockForUpdate()->first();
         if (!$payment) return false;
 
         if ($payment->status === 'paid') return true;

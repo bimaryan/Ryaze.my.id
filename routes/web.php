@@ -544,13 +544,13 @@ Route::middleware('auth')->group(function () {
 });
 
 // ── PAKASIR PAYMENT (redirect ke payment link API v2) ────────
-Route::get('/payment/pakasir', [\App\Http\Controllers\PakasirPayController::class, 'pay'])
-    ->middleware('throttle:20,1')
+Route::post('/payment/pakasir', [\App\Http\Controllers\PakasirPayController::class, 'pay'])
+    ->middleware(['auth', 'throttle:20,1'])
     ->name('payment.pakasir');
 
 // ── DOKU PAYMENT (redirect ke DOKU Checkout hosted page) ─────
-Route::get('/payment/doku', [\App\Http\Controllers\DokuPayController::class, 'pay'])
-    ->middleware('throttle:20,1')
+Route::post('/payment/doku', [\App\Http\Controllers\DokuPayController::class, 'pay'])
+    ->middleware(['auth', 'throttle:20,1'])
     ->name('payment.doku');
 Route::get('/payment/doku/{order_id}/done', [\App\Http\Controllers\DokuPayController::class, 'done'])
     ->name('payment.doku.done');

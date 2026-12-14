@@ -200,8 +200,8 @@ class IdeChatService
                     continue;
                 }
 
-                $target = $projectRootDir . '/' . $relPath;
-                if (strpos($target, $projectRootDir . '/') !== 0) {
+                $target = $this->resolveInsideProject($projectRootDir, $relPath);
+                if ($target === null) {
                     $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Operasi ditolak: di luar direktori project.'];
                     continue;
                 }
@@ -230,8 +230,8 @@ class IdeChatService
                             $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'new_path tidak valid.'];
                             continue;
                         }
-                        $newTarget = $projectRootDir . '/' . $newRel;
-                        if (strpos($newTarget, $projectRootDir . '/') !== 0) {
+                        $newTarget = $this->resolveInsideProject($projectRootDir, $newRel);
+                        if ($newTarget === null) {
                             $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Operasi ditolak: di luar direktori project.'];
                             continue;
                         }
@@ -327,6 +327,44 @@ class IdeChatService
         }
 
         return $results;
+    }
+
+    /**
+     * Resolve $relativePath inside $projectRootDir dengan realpath pada
+     * ancestor yang sudah ada (menangani file/folder baru & symlink),
+     * lalu pastikan hasilnya berada di dalam root. Null jika di luar.
+     */
+    private function resolveInsideProject(string $projectRootDir, string $relativePath): ?string
+    {
+        $rootReal = realpath($projectRootDir);
+        if ($rootReal === false) {
+            return null;
+        }
+
+        $candidate = rtrim(str_replace('\\', '/', $rootReal), '/') . '/' . ltrim(str_replace('\\', '/', $relativePath), '/');
+        $remainder = [];
+        $existing = $candidate;
+        while (! file_exists($existing) && ! is_link($existing)) {
+            $remainder[] = basename($existing);
+            $parent = dirname($existing);
+            if ($parent === $existing) {
+                return null;
+            }
+            $existing = $parent;
+        }
+
+        $existingReal = realpath($existing);
+        if ($existingReal === false) {
+            return null;
+        }
+        $existingReal = rtrim(str_replace('\\', '/', $existingReal), '/');
+        $rootReal = rtrim(str_replace('\\', '/', $rootReal), '/');
+
+        if ($existingReal !== $rootReal && ! str_starts_with($existingReal, $rootReal . '/')) {
+            return null;
+        }
+
+        return $existingReal . ($remainder ? '/' . implode('/', array_reverse($remainder)) : '');
     }
 
     private function buildProjectTree(string $projectDir, int $maxDepth = 4, int $maxLines = 100): string

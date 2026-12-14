@@ -7,41 +7,8 @@ use App\Models\JokiPayment;
 
 class PaymentCallbackController extends Controller
 {
-    private function distributeAffiliateCommission($user, $amount, $description)
-    {
-        if ($user && $user->referred_by) {
-            $referrer = $user->referrer;
-            if ($referrer) {
-                $commissionAmount = $amount * 0.10; // 10%
-                
-                \App\Models\AffiliateCommission::create([
-                    'user_id' => $referrer->id,
-                    'referred_user_id' => $user->id,
-                    'amount' => $commissionAmount,
-                    'description' => $description,
-                    'status' => 'paid',
-                ]);
-
-                $referrerWallet = $referrer->wallet()->firstOrCreate(['user_id' => $referrer->id], ['balance' => 0]);
-                $referrerWallet->increment('balance', $commissionAmount);
-
-                \App\Models\WalletTransaction::create([
-                    'wallet_id' => $referrerWallet->id,
-                    'amount' => $commissionAmount,
-                    'type' => 'credit',
-                    'description' => 'Komisi Affiliate: ' . $description,
-                    'status' => 'completed',
-                ]);
-                
-                $referrer->notify(new \App\Notifications\SystemNotification('Anda mendapatkan komisi afiliasi sebesar Rp ' . number_format($commissionAmount, 0, ',', '.') . ' dari referal Anda.', 'success'));
-            }
-        }
-    }
-
     public function handleWebhook(Request $request)
     {
-        \Illuminate\Support\Facades\Log::info('Pakasir Webhook Hit:', $request->all());
-
         // Verifikasi header secret — webhook asli dari Pakasir selalu
         // mengirim X-Secret yang cocok dengan yang di dashboard proyek.
         $webhookSecret = config('services.pakasir.webhook_secret');
@@ -60,6 +27,11 @@ class PaymentCallbackController extends Controller
         if (!$txnId || !$order_id || $amount === null) {
             return response()->json(['success' => false, 'message' => 'Missing txn_id, order_id or amount'], 400);
         }
+
+        \Illuminate\Support\Facades\Log::info('Pakasir Webhook received', [
+            'order_id' => $order_id,
+            'txn_id'   => $txnId,
+        ]);
 
         // Jangan pernah percaya amount/order_id/status dari payload webhook mentah —
         // semua penentuan status berdasar hasil cross-check API v2 resmi Pakasir.
@@ -116,149 +88,25 @@ class PaymentCallbackController extends Controller
 
         if (str_starts_with($order_id, 'HST-INV-')) {
             $payment = \App\Models\HostingPayment::where('invoice_number', $order_id)->first();
-            if ($payment) {
-                $statusLower = strtolower($status);
-                if (in_array($statusLower, ['completed', 'paid', 'success'])) {
-                    if ($payment->status != 'paid') {
-                        $payment->update([
-                            'status' => 'paid',
-                            'payment_method' => 'Pakasir',
-                            'paid_at' => now(),
-                        ]);
-
-                        $user = $payment->user;
-                        if ($user) {
-                            // Update atau buat langganan
-                            // Ambil billing aktif terbaru
-                            $billing = \App\Models\HostingBilling::where('user_id', $user->id)
-                                ->where('status', 'active')
-                                ->latest()
-                                ->first();
-
-                            if ($billing) {
-                                $oldPlanBaseStorage = \App\Models\User::getPlanLimits($billing->plan)['storage_mb'] ?? 1024;
-                                $currentLimit = $user->hosting_storage_limit_mb ?? 1024;
-                                $extraStorage = max(0, $currentLimit - $oldPlanBaseStorage);
-
-                                $selectedPlan = $payment->notes ?? $billing->plan;
-                                $billingCycle = 'monthly';
-                                
-                                $decodedNotes = json_decode($payment->notes, true);
-                                if (is_array($decodedNotes)) {
-                                    $selectedPlan = $decodedNotes['plan'] ?? $billing->plan;
-                                    $billingCycle = $decodedNotes['billing_cycle'] ?? 'monthly';
-                                }
-
-                                if (!in_array($selectedPlan, ['starter', 'pro', 'business'])) {
-                                    $selectedPlan = $billing->plan ?? 'starter';
-                                }
-                                $planLimits = \App\Models\User::getPlanLimits($selectedPlan);
-                                $planPrice  = \App\Models\User::getPlanPrice($selectedPlan, $billingCycle);
-
-                                // Nonaktifkan semua billing aktif lain agar tidak ada duplikat
-                                \App\Models\HostingBilling::where('user_id', $user->id)
-                                    ->where('status', 'active')
-                                    ->where('id', '!=', $billing->id)
-                                    ->update(['status' => 'canceled']);
-
-                                $baseDate = ($selectedPlan !== $billing->getOriginal('plan') || \Carbon\Carbon::parse($billing->next_due_date)->isPast())
-                                    ? now()
-                                    : \Carbon\Carbon::parse($billing->next_due_date);
-                                $newDueDate = $billingCycle === 'yearly' ? $baseDate->addYear() : $baseDate->addMonth();
-
-                                $billing->update([
-                                    'plan' => $selectedPlan,
-                                    'plan_name' => 'Paket ' . ucfirst($selectedPlan),
-                                    'amount' => $planPrice,
-                                    'billing_cycle' => $billingCycle,
-                                    'status' => 'active',
-                                    'next_due_date' => $newDueDate
-                                ]);
-                                
-                                $user->update(['hosting_storage_limit_mb' => $planLimits['storage_mb'] + $extraStorage]);
-                            } else {
-                                $currentLimit = $user->hosting_storage_limit_mb ?? 1024;
-                                $oldPlanBaseStorage = 1024; // Default Starter
-                                $extraStorage = max(0, $currentLimit - $oldPlanBaseStorage);
-
-                                // Read selected plan from invoice notes
-                                $selectedPlan = $payment->notes ?? 'starter';
-                                $billingCycle = 'monthly';
-                                
-                                $decodedNotes = json_decode($payment->notes, true);
-                                if (is_array($decodedNotes)) {
-                                    $selectedPlan = $decodedNotes['plan'] ?? 'starter';
-                                    $billingCycle = $decodedNotes['billing_cycle'] ?? 'monthly';
-                                }
-
-                                if (!in_array($selectedPlan, ['starter', 'pro', 'business'])) {
-                                    $selectedPlan = 'starter';
-                                }
-                                $planLimits = \App\Models\User::getPlanLimits($selectedPlan);
-                                $planPrice  = \App\Models\User::getPlanPrice($selectedPlan, $billingCycle);
-
-                                $newDueDate = $billingCycle === 'yearly' ? now()->addYear() : now()->addMonth();
-
-                                \App\Models\HostingBilling::create([
-                                    'user_id'            => $user->id,
-                                    'hosting_project_id' => null,
-                                    'plan_name'          => 'Paket ' . ucfirst($selectedPlan),
-                                    'plan'               => $selectedPlan,
-                                    'amount'             => $planPrice,
-                                    'billing_cycle'      => $billingCycle,
-                                    'next_due_date'      => $newDueDate,
-                                    'status'             => 'active',
-                                ]);
-
-                                // Update storage limit according to plan
-                                $user->update(['hosting_storage_limit_mb' => $planLimits['storage_mb'] + $extraStorage]);
-                            }
-
-
-                            // Aktifkan project yang tertahan, dibatasi kuota paket baru
-                            // agar downgrade tidak menghidupkan semua project lama.
-                            $reactivation = app(\App\Services\HostingProjectReactivationService::class)
-                                ->reactivate($user, $selectedPlan, 'Pakasir');
-
-                            $message = 'Pembayaran langganan hosting ('.$payment->invoice_number.') berhasil. '
-                                . $reactivation['reactivated'] . ' project sedang disiapkan.';
-                            if ($reactivation['deferred'] > 0) {
-                                $message .= ' ' . $reactivation['deferred'] . ' project tetap tidak aktif karena melebihi batas paket Anda. '
-                                    . 'Upgrade paket atau hapus sebagian project untuk mengaktifkannya.';
-                            }
-
-                            $user->notify(new \App\Notifications\SystemNotification($message, 'success'));
-                            
-                            $this->distributeAffiliateCommission($user, $payment->amount, 'Pembayaran Langganan Hosting');
-                        }
-                    }
-                } elseif (in_array($statusLower, ['failed', 'cancelled', 'canceled', 'expired'])) {
-                    $payment->update(['status' => 'failed']);
-                }
-            } else {
+            if (!$payment) {
                 return response()->json(['success' => false, 'message' => 'Hosting Invoice not found'], 404);
+            }
+
+            $statusLower = strtolower($status);
+            if (in_array($statusLower, ['completed', 'paid', 'success'])) {
+                // Pakai satu jalur fulfillment dengan gateway lain. Di dalamnya
+                // ada transaksi + lockForUpdate agar webhook yang dikirim ulang
+                // tidak mengaktifkan langganan/komisi dua kali.
+                app(\App\Services\PaymentFulfillmentService::class)->fulfill($order_id, 'Pakasir');
+            } elseif (in_array($statusLower, ['failed', 'cancelled', 'canceled', 'expired'])) {
+                $payment->update(['status' => 'failed']);
             }
         } elseif (str_starts_with($order_id, 'HST-UPG-')) {
             $payment = \App\Models\HostingPayment::where('invoice_number', $order_id)->first();
             if ($payment) {
                 $statusLower = strtolower($status);
                 if (in_array($statusLower, ['completed', 'paid', 'success'])) {
-                    if ($payment->status != 'paid') {
-                        $payment->update([
-                            'status' => 'paid',
-                            'payment_method' => 'Pakasir',
-                            'paid_at' => now(),
-                        ]);
-
-                        $user = $payment->user;
-                        if ($user) {
-                            $user->increment('hosting_storage_limit_mb', 1024); // Add 1GB globally
-
-                            $user->notify(new \App\Notifications\SystemNotification('Pembayaran upgrade storage ('.$payment->invoice_number.') berhasil. Kapasitas storage akun Anda bertambah 1GB.', 'success'));
-                            
-                            $this->distributeAffiliateCommission($user, $payment->amount, 'Pembayaran Upgrade Storage Hosting');
-                        }
-                    }
+                    app(\App\Services\PaymentFulfillmentService::class)->fulfill($order_id, 'Pakasir');
                 } elseif (in_array($statusLower, ['failed', 'cancelled', 'canceled', 'expired'])) {
                     $payment->update(['status' => 'failed']);
                 }
@@ -270,14 +118,7 @@ class PaymentCallbackController extends Controller
             if ($transaction) {
                 $statusLower = strtolower($status);
                 if (in_array($statusLower, ['completed', 'paid', 'success'])) {
-                    if ($transaction->status != 'completed') {
-                        $transaction->update(['status' => 'completed']);
-                        $wallet = $transaction->wallet;
-                        if ($wallet) {
-                            $wallet->increment('balance', $transaction->amount);
-                            $wallet->user->notify(new \App\Notifications\SystemNotification('Top Up Wallet sebesar Rp ' . number_format($transaction->amount, 0, ',', '.') . ' berhasil ditambahkan.', 'success'));
-                        }
-                    }
+                    app(\App\Services\PaymentFulfillmentService::class)->fulfill($order_id, 'Pakasir');
                 } elseif (in_array($statusLower, ['failed', 'cancelled', 'canceled', 'expired'])) {
                     $transaction->update(['status' => 'failed']);
                 }
@@ -289,10 +130,7 @@ class PaymentCallbackController extends Controller
             if ($purchase) {
                 $statusLower = strtolower($status);
                 if (in_array($statusLower, ['completed', 'paid', 'success'])) {
-                    if ($purchase->status !== 'paid') {
-                        $purchase->update(['status' => 'paid', 'paid_at' => now()]);
-                        \Illuminate\Support\Facades\Log::info("Digital purchase paid: {$order_id}");
-                    }
+                    app(\App\Services\PaymentFulfillmentService::class)->fulfill($order_id, 'Pakasir');
                 } elseif (in_array($statusLower, ['failed', 'cancelled', 'canceled', 'expired'])) {
                     if ($purchase->status === 'pending') {
                         $purchase->update(['status' => 'failed']);
@@ -306,10 +144,7 @@ class PaymentCallbackController extends Controller
             if ($tip) {
                 $statusLower = strtolower($status);
                 if (in_array($statusLower, ['completed', 'paid', 'success'])) {
-                    if ($tip->status !== 'completed') {
-                        $tip->update(['status' => 'completed', 'paid_at' => now()]);
-                        \Illuminate\Support\Facades\Log::info("Tip completed: {$order_id} amount={$tip->amount}");
-                    }
+                    app(\App\Services\PaymentFulfillmentService::class)->fulfill($order_id, 'Pakasir');
                 } elseif (in_array($statusLower, ['failed', 'cancelled', 'canceled', 'expired'])) {
                     if ($tip->status === 'pending') {
                         $tip->update(['status' => 'failed']);
@@ -325,16 +160,7 @@ class PaymentCallbackController extends Controller
             if ($payment) {
                 $statusLower = strtolower($status);
                 if (in_array($statusLower, ['completed', 'paid', 'success'])) {
-                    $payment->update([
-                        'status' => 'paid',
-                        'payment_method' => 'Pakasir',
-                        'paid_at' => now(),
-                    ]);
-
-                    if ($payment->order && $payment->order->client) {
-                        $payment->order->client->notify(new \App\Notifications\SystemNotification('Pembayaran joki Anda ('.$payment->invoice_number.') telah kami terima. Admin segera memprosesnya.', 'success'));
-                        $this->distributeAffiliateCommission($payment->order->client, $payment->amount, 'Pembayaran Layanan Joki');
-                    }
+                    app(\App\Services\PaymentFulfillmentService::class)->fulfill($order_id, 'Pakasir');
                 } elseif (in_array($statusLower, ['failed', 'cancelled', 'canceled', 'expired'])) {
                     $payment->update(['status' => 'failed']);
                 }

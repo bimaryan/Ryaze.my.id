@@ -103,11 +103,15 @@
                                    title="Bayar dengan QRIS Dinamis">
                                     <i class="fa-solid fa-qrcode"></i> QRIS
                                 </a>
-                                <a href="{{ route('payment.doku', ['order_id' => $tx->reference_id]) }}"
-                                   class="ui-btn ui-btn-sm ui-btn-secondary"
-                                   title="Bayar via DOKU (VA, e-Wallet, QRIS, Kartu Kredit)">
-                                    <i class="fa-solid fa-credit-card"></i> DOKU
-                                </a>
+                                <form action="{{ route('payment.doku') }}" method="POST" class="m-0 inline-block">
+                                    @csrf
+                                    <input type="hidden" name="order_id" value="{{ $tx->reference_id }}">
+                                    <button type="submit"
+                                            class="ui-btn ui-btn-sm ui-btn-secondary"
+                                            title="Bayar via DOKU (VA, e-Wallet, QRIS, Kartu Kredit)">
+                                        <i class="fa-solid fa-credit-card"></i> DOKU
+                                    </button>
+                                </form>
                             </div>
                         @else
                             -
