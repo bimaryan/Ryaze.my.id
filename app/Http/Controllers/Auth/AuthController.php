@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -237,6 +238,10 @@ class AuthController extends Controller
             }
         }
 
+
+        // 2.3 Kirim email verifikasi (listener Registered bawaan Laravel akan
+        // memanggil sendEmailVerificationNotification() -> CustomVerifyEmail).
+        event(new Registered($user));
 
         // 3. Auto-Login setelah berhasil register
         Auth::login($user);
