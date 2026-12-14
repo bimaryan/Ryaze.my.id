@@ -53,6 +53,8 @@ function FaqItem({ index, q, a }) {
     );
 }
 
+const SITE_URL = typeof window !== 'undefined' ? window.location.origin : '';
+
 export default function Home({ plans, planPricing, planPricingYearly, articles, starterPricing, starterPricingYearly, promos = [], version, seoTitle, seoDescription }) {
     const { csrf_token, auth } = usePage().props;
     useReveal();
@@ -125,7 +127,7 @@ export default function Home({ plans, planPricing, planPricingYearly, articles, 
     const canSubscribe = ['user_hosting', 'admin_hosting', 'superadmin'].includes(userRole);
     const planCtaHref = canSubscribe ? `/user/hosting/subscription?cycle=${cycle}` : '/register';
 
-    const pageUrl = 'https://ryaze.my.id';
+    const pageUrl = `${SITE_URL}`;
 
     const faqJsonLd = {
         '@context': 'https://schema.org',
@@ -163,7 +165,7 @@ export default function Home({ plans, planPricing, planPricingYearly, articles, 
         '@context': 'https://schema.org',
         '@type': 'BreadcrumbList',
         itemListElement: [
-            { '@type': 'ListItem', position: 1, name: 'Beranda', item: 'https://ryaze.my.id/' }
+            { '@type': 'ListItem', position: 1, name: 'Beranda', item: `${SITE_URL}/` }
         ]
     };
 
@@ -172,18 +174,18 @@ export default function Home({ plans, planPricing, planPricingYearly, articles, 
             <Head title={seoTitle}>
                 <meta name="description" content={seoDescription} />
                 <meta property="og:type" content="website" />
-                <meta property="og:url" content="https://ryaze.my.id/" />
+                <meta property="og:url" content={`${SITE_URL}/`} />
                 <meta property="og:title" content={seoTitle} />
                 <meta property="og:description" content={seoDescription} />
-                <meta property="og:image" content="https://ryaze.my.id/og-image.png" />
+                <meta property="og:image" content={`${SITE_URL}/og-image.png`} />
                 <meta property="og:site_name" content="Ryaze" />
                 <meta property="og:locale" content="id_ID" />
                 <meta property="twitter:card" content="summary_large_image" />
-                <meta property="twitter:url" content="https://ryaze.my.id/" />
+                <meta property="twitter:url" content={`${SITE_URL}/`} />
                 <meta property="twitter:title" content={seoTitle} />
                 <meta property="twitter:description" content={seoDescription} />
-                <meta property="twitter:image" content="https://ryaze.my.id/og-image.png" />
-                <link rel="canonical" href="https://ryaze.my.id/" />
+                <meta property="twitter:image" content={`${SITE_URL}/og-image.png`} />
+                <link rel="canonical" href={`${SITE_URL}/`} />
                 <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }} />
                 <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(webPageJsonLd) }} />
                 <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }} />
@@ -239,7 +241,7 @@ export default function Home({ plans, planPricing, planPricingYearly, articles, 
                                         <p><span className="text-emerald-600 dark:text-emerald-400">&#10003;</span> <span className="text-[#0F1A2A] dark:text-white">Deployed in 47s</span></p>
                                         <p className="pt-2.5 border-t border-[#E3EAF1] dark:border-[#1B2C44] mt-2.5">
                                             <span className="text-[#737373] dark:text-white/35">&#8594;</span>{' '}
-                                            <span className="text-[#1D5B96] dark:text-[#6BA8DC]">https://ryaze.my.id</span>
+                                            <span className="text-[#1D5B96] dark:text-[#6BA8DC]">{SITE_URL}</span>
                                             <span className="inline-block w-[7px] h-[14px] bg-[#1D5B96] dark:bg-[#6BA8DC] align-middle ml-1 animate-pulse"></span>
                                         </p>
                                     </div>

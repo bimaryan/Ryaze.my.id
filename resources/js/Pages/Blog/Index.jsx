@@ -13,14 +13,16 @@ function formatDate(val) {
 
 function breadcrumbJsonLd(currentCategory) {
     const trail = [
-        { '@type': 'ListItem', position: 1, name: 'Beranda', item: 'https://ryaze.my.id/' },
-        { '@type': 'ListItem', position: 2, name: 'Blog', item: 'https://ryaze.my.id/blog' },
+        { '@type': 'ListItem', position: 1, name: 'Beranda', item: `${SITE_URL}/` },
+        { '@type': 'ListItem', position: 2, name: 'Blog', item: `${SITE_URL}/blog` },
     ];
     if (currentCategory) {
-        trail.push({ '@type': 'ListItem', position: 3, name: currentCategory.name, item: `https://ryaze.my.id/blog/kategori/${currentCategory.slug}` });
+        trail.push({ '@type': 'ListItem', position: 3, name: currentCategory.name, item: `${SITE_URL}/blog/kategori/${currentCategory.slug}` });
     }
     return { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: trail };
 }
+
+const SITE_URL = typeof window !== 'undefined' ? window.location.origin : '';
 
 export default function Index({ articles, categories, featured, currentCategory, seoTitle, seoDescription, canonical, robots }) {
     useReveal();
@@ -40,7 +42,7 @@ export default function Index({ articles, categories, featured, currentCategory,
 
     // Canonical per-URL: ikut kategori & nomor halaman, tanpa parameter search.
     const page = pagination?.current_page ?? 1;
-    const basePath = currentCategory ? `https://ryaze.my.id/blog/kategori/${currentCategory.slug}` : 'https://ryaze.my.id/blog';
+    const basePath = currentCategory ? `${SITE_URL}/blog/kategori/${currentCategory.slug}` : `${SITE_URL}/blog`;
     const pageUrl = canonical || (page > 1 ? `${basePath}?page=${page}` : basePath);
     const description = seoDescription || currentCategory?.description || 'Tutorial, tips, dan berita seputar web development, hosting, dan teknologi terbaru.';
     const title = seoTitle || (currentCategory ? `${currentCategory.name} - Blog | Ryaze` : 'Artikel & Insights - Blog | Ryaze');
@@ -56,7 +58,7 @@ export default function Index({ articles, categories, featured, currentCategory,
                 <meta property="og:locale" content="id_ID" />
                 <meta property="og:title" content={title} />
                 <meta property="og:description" content={description} />
-                <meta property="og:image" content="https://ryaze.my.id/og-image.png" />
+                <meta property="og:image" content={`${SITE_URL}/og-image.png`} />
                 <meta property="twitter:card" content="summary_large_image" />
                 <meta property="twitter:url" content={pageUrl} />
                 <meta property="twitter:title" content={title} />

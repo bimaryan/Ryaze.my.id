@@ -48,8 +48,7 @@ class DatabaseController extends Controller
         $redisHost = config('database.redis.default.host', '127.0.0.1');
         $redisPort = config('database.redis.default.port', 6379);
 
-        // TODO: ACL Redis belum diimplementasikan — record dibuat tanpa
-        // menjalankan ACL SETUSER di server Redis.
+        $this->redisAclSetUser($username, $password);
 
         \App\Models\HostingNosqlDatabase::create([
             'user_id' => Auth::id(),
@@ -70,10 +69,12 @@ class DatabaseController extends Controller
             ->where('user_id', Auth::id())
             ->firstOrFail();
 
-        // Di sini Anda bisa menambahkan logika ACL DELUSER jika diperlukan
-        // $redis = new \Redis();
-        // ...
-        // $redis->rawCommand('ACL', 'DELUSER', $database->db_username);
+        $stillUsed = \App\Models\HostingNosqlDatabase::where('db_username', $database->db_username)
+            ->where('id', '!=', $database->id)
+            ->exists();
+        if (! $stillUsed) {
+            $this->redisAclDelUser($database->db_username);
+        }
 
         $database->delete();
 
@@ -571,4 +572,26 @@ class DatabaseController extends Controller
         $database->delete();
         return back()->with('success', 'Database PostgreSQL berhasil dihapus!');
     }
+    /** Buat/perbarui user ACL Redis (best-effort: kegagalan hanya di-log). */
+    private function redisAclSetUser(string $username, string $password): void
+    {
+        try {
+            \Illuminate\Support\Facades\Redis::connection()->executeCommand('ACL', [
+                'SETUSER', $username, 'on', '>' . $password, '~' . $username . '*', '+@all',
+            ]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Redis ACL SETUSER gagal untuk '.$username.': '.$e->getMessage());
+        }
+    }
+
+    /** Hapus user ACL Redis (best-effort: kegagalan hanya di-log). */
+    private function redisAclDelUser(string $username): void
+    {
+        try {
+            \Illuminate\Support\Facades\Redis::connection()->executeCommand('ACL', ['DELUSER', $username]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Redis ACL DELUSER gagal untuk '.$username.': '.$e->getMessage());
+        }
+    }
+
 }

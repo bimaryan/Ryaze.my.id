@@ -10,6 +10,15 @@ use Illuminate\Http\Request;
 
 class StorageController extends Controller
 {
+    /** Batas maksimum total storage akun yang bisa dibeli (MB). */
+    private const MAX_STORAGE_LIMIT_MB = 5120;
+
+    /** Harga upgrade +1GB (IDR) sebelum voucher/admin fee. */
+    private const STORAGE_UPGRADE_PRICE_IDR = 15000;
+
+    /** Besaran tiap pembelian upgrade storage (MB). */
+    private const STORAGE_UPGRADE_MB = 1024;
+
     /**
      * Hitung ukuran folder secara rekursif via du -sb (cepat, kernel-level).
      */
@@ -153,7 +162,7 @@ class StorageController extends Controller
             return back()->with('error', 'Admin tidak perlu upgrade storage.');
         }
 
-        if (($user->hosting_storage_limit_mb ?? 1024) >= 5120) { // Limit max 5GB misalnya
+        if (($user->hosting_storage_limit_mb ?? 1024) >= self::MAX_STORAGE_LIMIT_MB) {
             return back()->with('error', 'Anda sudah mencapai kapasitas maksimal saat ini.');
         }
 
@@ -171,7 +180,7 @@ class StorageController extends Controller
             }
         }
 
-        $amount = 15000;
+        $amount = self::STORAGE_UPGRADE_PRICE_IDR;
         $voucherCode = $request->input('voucher_code');
         $voucher = null;
 
@@ -210,7 +219,7 @@ class StorageController extends Controller
                 'paid_at' => now(),
             ]);
 
-            $user->increment('hosting_storage_limit_mb', 1024);
+            $user->increment('hosting_storage_limit_mb', self::STORAGE_UPGRADE_MB);
             $user->notify(new \App\Notifications\SystemNotification('Upgrade storage 1GB berhasil menggunakan voucher.', 'success'));
             return redirect()->route('user_hosting.storage')->with('success', 'Upgrade storage 1GB berhasil (Gratis via Voucher).');
         }

@@ -1,5 +1,4 @@
 import '../css/app.css';
-import './echo';
 import Quill from 'quill';
 window.Quill = Quill;
 

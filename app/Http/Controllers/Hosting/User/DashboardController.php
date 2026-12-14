@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Jobs\AutoDeployProject;
 use App\Jobs\CopyFileOrDirectory;
 use App\Models\HostingBilling;
-use App\Models\HostingEmail;
 use App\Models\HostingPayment;
 use App\Models\HostingProject;
 use App\Models\InfoUpdate;
@@ -29,6 +28,11 @@ use Vinkla\Hashids\Facades\Hashids;
 
 class DashboardController extends Controller
 {
+    private const DEV_PORT_MIN = 3000;
+    private const DEV_PORT_MAX = 4000;
+    private const TERMINAL_MAX_COMMAND_LENGTH = 500;
+    private const TERMINAL_TIMEOUT_SECONDS = 600;
+
     /**
      * File sistem yang tidak boleh dimodifikasi/dihapus oleh user.
      */
@@ -383,15 +387,7 @@ class DashboardController extends Controller
             }
         }
 
-        $projectEmails = HostingEmail::where('user_id', Auth::id())
-            ->where(function ($query) use ($project) {
-                $query->where('domain', $project->ryaze_domain);
-                if ($project->custom_domain) {
-                    $query->orWhere('domain', $project->custom_domain);
-                }
-            })->get();
-
-        return view('pages.hosting.user.show', compact('project', 'envContent', 'wafContent', 'diskUsage', 'visitorsCount', 'projectEmails'));
+        return view('pages.hosting.user.show', compact('project', 'envContent', 'wafContent', 'diskUsage', 'visitorsCount'));
     }
 
     public function createStaging($hashid)
@@ -721,7 +717,7 @@ class DashboardController extends Controller
             $info = [
                 'name' => $item,
                 'type' => $isDir ? 'dir' : 'file',
-                'size' => $isDir ? '-' : $this->formatBytesCustom(filesize($fullPath)),
+                'size' => $isDir ? '-' : $this->formatBytes(filesize($fullPath)),
                 'modified' => date('d M Y H:i', filemtime($fullPath)),
                 'path' => ! empty($requestPath) ? $requestPath.'/'.$item : $item,
             ];
@@ -810,7 +806,7 @@ class DashboardController extends Controller
     }
 
     // Helper
-    private function formatBytesCustom($size, $precision = 2)
+    private function formatBytes($size, $precision = 2)
     {
         if ($size > 0) {
             $size = (int) $size;
@@ -1249,10 +1245,10 @@ class DashboardController extends Controller
     {
     // Cari port yang tersedia dengan start random (3000-4000) untuk mem-bypass DNS negative caching
     $port = null;
-    $startPort = rand(3000, 4000);
+    $startPort = rand(self::DEV_PORT_MIN, self::DEV_PORT_MAX);
 
     // Cari dari startPort ke 4000
-    for ($p = $startPort; $p <= 4000; $p++) {
+    for ($p = $startPort; $p <= self::DEV_PORT_MAX; $p++) {
         $connection = @fsockopen('127.0.0.1', $p, $errCode, $errStr, 0.1);
         if (! is_resource($connection)) {
             $port = $p;
@@ -1261,7 +1257,17 @@ class DashboardController extends Controller
         fclose($connection);
     }
 
-    // Jika belum ketemu, cari dari 3000 ke startPort
+    // Jika belum ketemu, cari dari bawah ke startPort
+    if (! $port) {
+        for ($p = self::DEV_PORT_MIN; $p < $startPort; $p++) {
+            $connection = @fsockopen('127.0.0.1', $p, $errCode, $errStr, 0.1);
+            if (! is_resource($connection)) {
+                $port = $p;
+                break;
+            }
+            fclose($connection);
+        }
+    }
 
         return $port;
     }
@@ -1723,7 +1729,7 @@ PHP;
         $projectDir = hosting_clients_dir()."/{$subdomain}";
         $command = trim($request->input('command', ''));
 
-        if (mb_strlen($command) > 500) {
+        if (mb_strlen($command) > self::TERMINAL_MAX_COMMAND_LENGTH) {
             return response()->json([
                 'output' => '⛔ Perintah terlalu panjang (maksimal 500 karakter).',
                 'exit_code' => 1,
@@ -1898,7 +1904,7 @@ PHP;
         stream_set_blocking($pipes[2], false);
 
         $start = microtime(true);
-        $timeout = 600;
+        $timeout = self::TERMINAL_TIMEOUT_SECONDS;
 
         while (true) {
             $chunkOutput = '';

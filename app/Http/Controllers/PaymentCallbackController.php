@@ -21,15 +21,15 @@ class PaymentCallbackController extends Controller
 
         $notification = $request->all();
         $txnId = $notification['txn_id'] ?? null;
-        $order_id = $notification['order_id'] ?? null;
+        $orderId = $notification['order_id'] ?? null;
         $amount = $notification['amount'] ?? null;
 
-        if (!$txnId || !$order_id || $amount === null) {
+        if (!$txnId || !$orderId || $amount === null) {
             return response()->json(['success' => false, 'message' => 'Missing txn_id, order_id or amount'], 400);
         }
 
         \Illuminate\Support\Facades\Log::info('Pakasir Webhook received', [
-            'order_id' => $order_id,
+            'order_id' => $orderId,
             'txn_id'   => $txnId,
         ]);
 
@@ -52,7 +52,7 @@ class PaymentCallbackController extends Controller
                 ->get("https://app.pakasir.com/api/v2/transaction-status/{$projectSlug}/{$txnId}");
 
             if (!$verifyResponse->successful()) {
-                \Illuminate\Support\Facades\Log::warning("Fake Webhook attempt detected for Order ID: {$order_id} (txn {$txnId}) from IP: " . $request->ip());
+                \Illuminate\Support\Facades\Log::warning("Fake Webhook attempt detected for Order ID: {$orderId} (txn {$txnId}) from IP: " . $request->ip());
                 return response()->json(['success' => false, 'message' => 'Transaction verification failed'], 401);
             }
 
@@ -70,12 +70,12 @@ class PaymentCallbackController extends Controller
                 \Illuminate\Support\Facades\Log::warning("Pakasir mismatch txn_id: webhook={$txnId}, verified={$verifiedTxnId}, IP=" . $request->ip());
                 return response()->json(['success' => false, 'message' => 'Transaction ID mismatch'], 401);
             }
-            if ((string)$verifiedOrderId !== (string)$order_id) {
-                \Illuminate\Support\Facades\Log::warning("Pakasir mismatch order_id: webhook={$order_id}, verified={$verifiedOrderId}, IP=" . $request->ip());
+            if ((string)$verifiedOrderId !== (string)$orderId) {
+                \Illuminate\Support\Facades\Log::warning("Pakasir mismatch order_id: webhook={$orderId}, verified={$verifiedOrderId}, IP=" . $request->ip());
                 return response()->json(['success' => false, 'message' => 'Order ID mismatch'], 401);
             }
             if (abs((float)$verifiedAmount - (float)$amount) > 0.01) {
-                \Illuminate\Support\Facades\Log::warning("Pakasir mismatch amount: webhook={$amount}, verified={$verifiedAmount}, order={$order_id}");
+                \Illuminate\Support\Facades\Log::warning("Pakasir mismatch amount: webhook={$amount}, verified={$verifiedAmount}, order={$orderId}");
                 return response()->json(['success' => false, 'message' => 'Amount mismatch'], 401);
             }
 
@@ -86,8 +86,8 @@ class PaymentCallbackController extends Controller
             return response()->json(['success' => false, 'message' => 'Internal server error during verification'], 500);
         }
 
-        if (str_starts_with($order_id, 'HST-INV-')) {
-            $payment = \App\Models\HostingPayment::where('invoice_number', $order_id)->first();
+        if (str_starts_with($orderId, 'HST-INV-')) {
+            $payment = \App\Models\HostingPayment::where('invoice_number', $orderId)->first();
             if (!$payment) {
                 return response()->json(['success' => false, 'message' => 'Hosting Invoice not found'], 404);
             }
@@ -97,40 +97,40 @@ class PaymentCallbackController extends Controller
                 // Pakai satu jalur fulfillment dengan gateway lain. Di dalamnya
                 // ada transaksi + lockForUpdate agar webhook yang dikirim ulang
                 // tidak mengaktifkan langganan/komisi dua kali.
-                app(\App\Services\PaymentFulfillmentService::class)->fulfill($order_id, 'Pakasir');
+                app(\App\Services\PaymentFulfillmentService::class)->fulfill($orderId, 'Pakasir');
             } elseif (in_array($statusLower, ['failed', 'cancelled', 'canceled', 'expired'])) {
                 $payment->update(['status' => 'failed']);
             }
-        } elseif (str_starts_with($order_id, 'HST-UPG-')) {
-            $payment = \App\Models\HostingPayment::where('invoice_number', $order_id)->first();
+        } elseif (str_starts_with($orderId, 'HST-UPG-')) {
+            $payment = \App\Models\HostingPayment::where('invoice_number', $orderId)->first();
             if ($payment) {
                 $statusLower = strtolower($status);
                 if (in_array($statusLower, ['completed', 'paid', 'success'])) {
-                    app(\App\Services\PaymentFulfillmentService::class)->fulfill($order_id, 'Pakasir');
+                    app(\App\Services\PaymentFulfillmentService::class)->fulfill($orderId, 'Pakasir');
                 } elseif (in_array($statusLower, ['failed', 'cancelled', 'canceled', 'expired'])) {
                     $payment->update(['status' => 'failed']);
                 }
             } else {
                 return response()->json(['success' => false, 'message' => 'Upgrade Invoice not found'], 404);
             }
-        } elseif (str_starts_with($order_id, 'WLT-TOPUP-')) {
-            $transaction = \App\Models\WalletTransaction::where('reference_id', $order_id)->first();
+        } elseif (str_starts_with($orderId, 'WLT-TOPUP-')) {
+            $transaction = \App\Models\WalletTransaction::where('reference_id', $orderId)->first();
             if ($transaction) {
                 $statusLower = strtolower($status);
                 if (in_array($statusLower, ['completed', 'paid', 'success'])) {
-                    app(\App\Services\PaymentFulfillmentService::class)->fulfill($order_id, 'Pakasir');
+                    app(\App\Services\PaymentFulfillmentService::class)->fulfill($orderId, 'Pakasir');
                 } elseif (in_array($statusLower, ['failed', 'cancelled', 'canceled', 'expired'])) {
                     $transaction->update(['status' => 'failed']);
                 }
             } else {
                 return response()->json(['success' => false, 'message' => 'Wallet Transaction not found'], 404);
             }
-        } elseif (str_starts_with($order_id, 'PRD-')) {
-            $purchase = \App\Models\DigitalPurchase::where('order_id', $order_id)->first();
+        } elseif (str_starts_with($orderId, 'PRD-')) {
+            $purchase = \App\Models\DigitalPurchase::where('order_id', $orderId)->first();
             if ($purchase) {
                 $statusLower = strtolower($status);
                 if (in_array($statusLower, ['completed', 'paid', 'success'])) {
-                    app(\App\Services\PaymentFulfillmentService::class)->fulfill($order_id, 'Pakasir');
+                    app(\App\Services\PaymentFulfillmentService::class)->fulfill($orderId, 'Pakasir');
                 } elseif (in_array($statusLower, ['failed', 'cancelled', 'canceled', 'expired'])) {
                     if ($purchase->status === 'pending') {
                         $purchase->update(['status' => 'failed']);
@@ -139,12 +139,12 @@ class PaymentCallbackController extends Controller
             } else {
                 return response()->json(['success' => false, 'message' => 'Product purchase not found'], 404);
             }
-        } elseif (str_starts_with($order_id, 'TIP-')) {
-            $tip = \App\Models\Tip::where('order_id', $order_id)->first();
+        } elseif (str_starts_with($orderId, 'TIP-')) {
+            $tip = \App\Models\Tip::where('order_id', $orderId)->first();
             if ($tip) {
                 $statusLower = strtolower($status);
                 if (in_array($statusLower, ['completed', 'paid', 'success'])) {
-                    app(\App\Services\PaymentFulfillmentService::class)->fulfill($order_id, 'Pakasir');
+                    app(\App\Services\PaymentFulfillmentService::class)->fulfill($orderId, 'Pakasir');
                 } elseif (in_array($statusLower, ['failed', 'cancelled', 'canceled', 'expired'])) {
                     if ($tip->status === 'pending') {
                         $tip->update(['status' => 'failed']);
@@ -155,12 +155,12 @@ class PaymentCallbackController extends Controller
             }
         } else {
             // Default ke Joki Payment
-            $payment = JokiPayment::where('invoice_number', $order_id)->first();
+            $payment = JokiPayment::where('invoice_number', $orderId)->first();
 
             if ($payment) {
                 $statusLower = strtolower($status);
                 if (in_array($statusLower, ['completed', 'paid', 'success'])) {
-                    app(\App\Services\PaymentFulfillmentService::class)->fulfill($order_id, 'Pakasir');
+                    app(\App\Services\PaymentFulfillmentService::class)->fulfill($orderId, 'Pakasir');
                 } elseif (in_array($statusLower, ['failed', 'cancelled', 'canceled', 'expired'])) {
                     $payment->update(['status' => 'failed']);
                 }

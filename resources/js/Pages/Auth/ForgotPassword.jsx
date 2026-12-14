@@ -18,7 +18,7 @@ export default function ForgotPassword({ errors, siteName, turnstileSiteKey }) {
         const renderWidget = () => {
             if (turnstileRef.current && window.turnstile && turnstileSiteKey) {
                 if (turnstileWidgetId.current) {
-                    try { window.turnstile.remove(turnstileWidgetId.current); } catch (e) {}
+                    try { window.turnstile.remove(turnstileWidgetId.current); } catch (e) { /* widget Turnstile mungkin sudah ter-unmount */ }
                     turnstileWidgetId.current = null;
                 }
                 turnstileRef.current.innerHTML = '';
@@ -45,7 +45,7 @@ export default function ForgotPassword({ errors, siteName, turnstileSiteKey }) {
         return () => {
             if (interval) clearInterval(interval);
             if (turnstileWidgetId.current) {
-                try { window.turnstile.remove(turnstileWidgetId.current); } catch (e) {}
+                try { window.turnstile.remove(turnstileWidgetId.current); } catch (e) { /* widget Turnstile mungkin sudah ter-unmount */ }
                 turnstileWidgetId.current = null;
             }
         };

@@ -26,6 +26,8 @@ const PRIORITY_STYLE = {
     },
 };
 
+const SITE_URL = typeof window !== 'undefined' ? window.location.origin : '';
+
 export default function Show({ update, related, categories, seoTitle, seoDescription, canonical }) {
     useReveal();
     const [copied, setCopied] = useState(false);
@@ -36,7 +38,7 @@ export default function Show({ update, related, categories, seoTitle, seoDescrip
     // update.url sudah berupa URL bersih dari server; hindari query pelacak.
     const pageUrl = canonical || update?.url || (typeof window !== 'undefined'
         ? `${window.location.origin}${window.location.pathname}`
-        : `https://ryaze.my.id/updates/${update?.slug}`);
+        : `${SITE_URL}/updates/${update?.slug}`);
     const pageTitle = seoTitle || `${update?.title || 'Info Update'} | Ryaze`;
     const description = seoDescription || update?.excerpt || 'Kabar terbaru dan pengumuman resmi platform Ryaze.';
 
@@ -50,7 +52,7 @@ export default function Show({ update, related, categories, seoTitle, seoDescrip
         publisher: {
             '@type': 'Organization',
             name: 'Ryaze',
-            logo: { '@type': 'ImageObject', url: 'https://ryaze.my.id/og-image.png', width: 1200, height: 630 },
+            logo: { '@type': 'ImageObject', url: `${SITE_URL}/og-image.png`, width: 1200, height: 630 },
         },
     };
 
@@ -74,7 +76,7 @@ export default function Show({ update, related, categories, seoTitle, seoDescrip
                 <meta property="og:locale" content="id_ID" />
                 <meta property="og:title" content={pageTitle} />
                 <meta property="og:description" content={description} />
-                <meta property="og:image" content="https://ryaze.my.id/og-image.png" />
+                <meta property="og:image" content={`${SITE_URL}/og-image.png`} />
                 <meta property="twitter:card" content="summary_large_image" />
                 <meta property="twitter:url" content={pageUrl} />
                 <meta property="twitter:title" content={pageTitle} />

@@ -3,7 +3,6 @@
 namespace Tests\Feature\Hosting;
 
 use App\Models\HostingProject;
-use App\Models\HostingBilling;
 use App\Models\User;
 use Database\Seeders\UsersSeeders;
 use Illuminate\Foundation\Testing\RefreshDatabase;

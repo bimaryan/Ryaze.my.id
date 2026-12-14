@@ -11,6 +11,9 @@ use Illuminate\Support\Facades\Log;
 
 class IdeChatService
 {
+    private const MAX_FILE_OPS_PER_MESSAGE = 15;
+    private const MAX_FILE_CONTENT_BYTES = 500000;
+
     private array $protectedFiles = ['.suspended', '.htaccess', '.user.ini', '.maintenance', '.rate_limit'];
 
     public function processChat(HostingProject $project, string $message, ?string $context, ?string $chatHashId)
@@ -188,7 +191,7 @@ class IdeChatService
             }
 
             $projectRootDir = rtrim($projectDir, '/\\');
-            $ops = array_slice($ops, 0, 15);
+            $ops = array_slice($ops, 0, self::MAX_FILE_OPS_PER_MESSAGE);
 
             foreach ($ops as $op) {
                 $action = $op['action'] ?? '';
@@ -291,7 +294,7 @@ class IdeChatService
                     }
 
                     $content = (string) ($op['content'] ?? '');
-                    if (strlen($content) > 500000) {
+                    if (strlen($content) > self::MAX_FILE_CONTENT_BYTES) {
                         $results[] = ['action' => $action, 'path' => $relPath, 'status' => 'error', 'message' => 'Ukuran file terlalu besar (maks 500KB).'];
                         continue;
                     }

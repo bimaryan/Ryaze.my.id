@@ -17,6 +17,9 @@ use Illuminate\Support\Facades\Log;
 
 class PaymentFulfillmentService
 {
+    /** Persentase komisi afiliasi dari nominal pembayaran. */
+    public const AFFILIATE_COMMISSION_RATE = 0.10;
+
     /**
      * Selesaikan dan aktifkan transaksi pembayaran (QRIS, Pakasir, atau Admin Manual).
      *
@@ -546,7 +549,7 @@ class PaymentFulfillmentService
         if ($user && $user->referred_by) {
             $referrer = $user->referrer;
             if ($referrer) {
-                $commissionAmount = $amount * 0.10; // 10%
+                $commissionAmount = $amount * self::AFFILIATE_COMMISSION_RATE;
 
                 AffiliateCommission::create([
                     'user_id'          => $referrer->id,

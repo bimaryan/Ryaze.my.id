@@ -439,10 +439,6 @@ Route::middleware('auth')->group(function () {
             Route::delete('user/hosting/databases/pgsql/{hashid}', [DatabaseController::class, 'destroyPgsql'])->name('user_hosting.databases.pgsql.destroy');
             Route::post('user/hosting/databases/{hashid}/api-key', [DatabaseController::class, 'generateApiKey'])->name('user_hosting.databases.apikey');
             Route::delete('user/hosting/databases/{hashid}', [DatabaseController::class, 'destroy'])->name('user_hosting.databases.destroy');
-        // Email Management (disabled)
-        // Route::get('user/hosting/emails', [\App\Http\Controllers\Hosting\User\EmailController::class, 'index'])->name('user_hosting.emails.index');
-        // Route::post('user/hosting/emails', [\App\Http\Controllers\Hosting\User\EmailController::class, 'store'])->name('user_hosting.emails.store');
-        // Route::delete('user/hosting/emails/{hashid}', [\App\Http\Controllers\Hosting\User\EmailController::class, 'destroy'])->name('user_hosting.emails.destroy');
             Route::get('user/hosting/databases/{hashid}/export', [DatabaseController::class, 'export'])->name('user_hosting.databases.export');
             Route::post('user/hosting/databases/{hashid}/import', [DatabaseController::class, 'import'])->name('user_hosting.databases.import');
             Route::get('user/hosting/pma', [\App\Http\Controllers\Hosting\User\DatabaseController::class, 'pmaIndex'])->name('user_hosting.databases.pma');

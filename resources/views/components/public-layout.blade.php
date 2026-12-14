@@ -80,7 +80,7 @@
         </script>
     @endif
 
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @vite(['resources/css/app.css', 'resources/js/quill.js'])
 
     <script nonce="{{ csp_nonce() }}">
         window.ryazeToggleTheme = function (event) {

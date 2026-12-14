@@ -87,7 +87,7 @@ export default function Qris({ order, amount, dynamicPayload, qrDataUri, merchan
                         setForceExpired(true);
                     }
                 })
-                .catch(() => {});
+                .catch((err) => { console.warn('Polling status QRIS gagal, akan dicoba lagi.', err); });
         }, 3000);
 
         return () => clearInterval(intervalRef.current);

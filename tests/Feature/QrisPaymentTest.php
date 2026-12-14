@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\HostingBilling;
 use App\Models\HostingPayment;
 use App\Models\User;
 use App\Models\Wallet;

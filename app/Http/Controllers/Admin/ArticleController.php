@@ -13,7 +13,6 @@ use Vinkla\Hashids\Facades\Hashids;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Imports\ArticleImport;
 use App\Jobs\GenerateAiBlogArticle;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ArticleController extends Controller
 {

@@ -25,6 +25,8 @@ const PRIORITY_STYLE = {
     },
 };
 
+const SITE_URL = typeof window !== 'undefined' ? window.location.origin : '';
+
 export default function Index({ updates, categories, currentCategory, seoTitle, seoDescription, canonical }) {
     useReveal();
     const items = updates?.data || [];
@@ -40,7 +42,7 @@ export default function Index({ updates, categories, currentCategory, seoTitle, 
     if (currentCategory) params.set('kategori', currentCategory);
     if (page > 1) params.set('page', page);
     const qs = params.toString();
-    const pageUrl = canonical || `https://ryaze.my.id/updates${qs ? `?${qs}` : ''}`;
+    const pageUrl = canonical || `${SITE_URL}/updates${qs ? `?${qs}` : ''}`;
     const pageTitle = seoTitle || (activeCat ? `${activeCat.label} - Info Update | Ryaze` : 'Info Update & Pengumuman | Ryaze');
     const description = seoDescription || 'Kabar terbaru, rilis fitur, status sistem, dan pengumuman pemeliharaan server platform Ryaze.';
 
@@ -48,8 +50,8 @@ export default function Index({ updates, categories, currentCategory, seoTitle, 
         '@context': 'https://schema.org',
         '@type': 'BreadcrumbList',
         itemListElement: [
-            { '@type': 'ListItem', position: 1, name: 'Beranda', item: 'https://ryaze.my.id/' },
-            { '@type': 'ListItem', position: 2, name: 'Info Update', item: 'https://ryaze.my.id/updates' },
+            { '@type': 'ListItem', position: 1, name: 'Beranda', item: `${SITE_URL}/` },
+            { '@type': 'ListItem', position: 2, name: 'Info Update', item: `${SITE_URL}/updates` },
         ],
     };
 
@@ -63,7 +65,7 @@ export default function Index({ updates, categories, currentCategory, seoTitle, 
                 <meta property="og:locale" content="id_ID" />
                 <meta property="og:title" content={pageTitle} />
                 <meta property="og:description" content={description} />
-                <meta property="og:image" content="https://ryaze.my.id/og-image.png" />
+                <meta property="og:image" content={`${SITE_URL}/og-image.png`} />
                 <meta property="twitter:card" content="summary_large_image" />
                 <meta property="twitter:url" content={pageUrl} />
                 <meta property="twitter:title" content={pageTitle} />

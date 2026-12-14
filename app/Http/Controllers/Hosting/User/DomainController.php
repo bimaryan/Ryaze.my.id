@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Hosting\User;
 use App\Http\Controllers\Controller;
 use App\Models\HostingDomain;
 use App\Models\HostingProject;
-use App\Models\HostingDomainRedirect;
 use App\Services\CloudflareTunnelService;
 use App\Services\DomainRedirectService;
 use Illuminate\Http\Request;

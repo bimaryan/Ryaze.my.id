@@ -22,6 +22,8 @@ function formatDateShort(val) {
     return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+const SITE_URL = typeof window !== 'undefined' ? window.location.origin : '';
+
 export default function Show({ article, related = [], popular = [], categories = [], latestUpdates = [], seoTitle, seoDescription, canonical, ogImage: seoOgImage }) {
     useReveal();
     const [copied, setCopied] = useState(false);
@@ -49,10 +51,10 @@ export default function Show({ article, related = [], popular = [], categories =
     // Canonical pakai path bersih tanpa query agar URL pelacak tidak duplikat.
     const pageUrl = canonical || (typeof window !== 'undefined'
         ? `${window.location.origin}${window.location.pathname}`
-        : `https://ryaze.my.id/blog/${article?.slug}`);
+        : `${SITE_URL}/blog/${article?.slug}`);
     const pageTitle = seoTitle || `${article?.seo_title || article?.title || 'Artikel'} | Ryaze News`;
     const description = seoDescription || article?.seo_description || article?.excerpt || '';
-    const ogImage = seoOgImage || 'https://ryaze.my.id/og-image.png';
+    const ogImage = seoOgImage || `${SITE_URL}/og-image.png`;
 
     const copyUrl = async () => {
         try {
@@ -83,7 +85,7 @@ export default function Show({ article, related = [], popular = [], categories =
             name: 'Ryaze',
             logo: {
                 '@type': 'ImageObject',
-                url: 'https://ryaze.my.id/og-image.png',
+                url: `${SITE_URL}/og-image.png`,
                 width: 1200,
                 height: 630,
             },
@@ -94,8 +96,8 @@ export default function Show({ article, related = [], popular = [], categories =
         '@context': 'https://schema.org',
         '@type': 'BreadcrumbList',
         itemListElement: [
-            { '@type': 'ListItem', position: 1, name: 'Beranda', item: 'https://ryaze.my.id/' },
-            { '@type': 'ListItem', position: 2, name: 'Blog', item: 'https://ryaze.my.id/blog' },
+            { '@type': 'ListItem', position: 1, name: 'Beranda', item: `${SITE_URL}/` },
+            { '@type': 'ListItem', position: 2, name: 'Blog', item: `${SITE_URL}/blog` },
             { '@type': 'ListItem', position: 3, name: article?.title, item: pageUrl },
         ],
     };

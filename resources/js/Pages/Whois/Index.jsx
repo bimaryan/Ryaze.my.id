@@ -17,6 +17,8 @@ const specRows = [
     { k: 'RATE LIMIT', v: 'Standar' },
 ];
 
+const SITE_URL = typeof window !== 'undefined' ? window.location.origin : '';
+
 export default function Index({ seoTitle, seoDescription, canonical, faqs = [] }) {
     useReveal();
     const { csrf } = usePage().props;
@@ -85,8 +87,8 @@ export default function Index({ seoTitle, seoDescription, canonical, faqs = [] }
     };
 
     const siteName = 'Ryaze';
-    const pageUrl = canonical || 'https://ryaze.my.id/whois';
-    const ogImage = 'https://ryaze.my.id/og-image.png';
+    const pageUrl = canonical || `${SITE_URL}/whois`;
+    const ogImage = `${SITE_URL}/og-image.png`;
     const description = seoDescription || 'Alat cek nama domain dan WHOIS/RDAP gratis Indonesia. Periksa ketersediaan domain .id, .my.id, .com, informasi registrar, tanggal kedaluwarsa, nameserver, DNSSEC, dan record DNS secara instan.';
     const pageTitle = seoTitle || 'Cek Nama Domain, WHOIS & DNS Lookup Gratis (.id, .my.id, .com) | Ryaze';
 
@@ -152,7 +154,7 @@ export default function Index({ seoTitle, seoDescription, canonical, faqs = [] }
         '@context': 'https://schema.org',
         '@type': 'BreadcrumbList',
         itemListElement: [
-            { '@type': 'ListItem', position: 1, name: 'Beranda', item: 'https://ryaze.my.id/' },
+            { '@type': 'ListItem', position: 1, name: 'Beranda', item: `${SITE_URL}/` },
             { '@type': 'ListItem', position: 2, name: 'Cek Nama Domain & WHOIS', item: pageUrl },
         ],
     };
