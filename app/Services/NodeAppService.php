@@ -56,7 +56,7 @@ class NodeAppService
      */
     public function projectDir(HostingProject $project): string
     {
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
 
         return rtrim(hosting_clients_dir(), '/\\') . '/' . $subdomain;
     }

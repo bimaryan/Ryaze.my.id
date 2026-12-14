@@ -76,7 +76,7 @@ class SshClientService
 
     public function provision(HostingProject $project, string $package = 'sftp'): HostingSshAccess
     {
-        $slug = explode('.', $project->ryaze_domain)[0];
+        $slug = $project->subdomain();
         if (!preg_match('/^[a-z0-9][a-z0-9._-]*$/', $slug)) {
             throw new \RuntimeException('Nama folder klien tidak valid: '.$slug);
         }
@@ -221,33 +221,40 @@ class SshClientService
 
         $cfTarget = $tunnel.'.cfargotunnel.com';
 
-        Http::withToken($dnsToken)->post(
+        Http::withToken($dnsToken)->timeout(15)->retry(2, 200, throw: false)->post(
             "https://api.cloudflare.com/client/v4/zones/{$zone}/dns_records",
             ['type' => 'CNAME', 'name' => $hostname, 'content' => $cfTarget, 'proxied' => true]
         );
 
         $configUrl = "https://api.cloudflare.com/client/v4/accounts/{$account}/cfd_tunnel/{$tunnel}/configurations";
-        $response = Http::withToken($tunnelToken)->get($configUrl);
-        $ingress = $response->json('result.config.ingress') ?: [];
 
-        $catchAll = null;
-        $rules = [];
-        foreach ($ingress as $rule) {
-            // Timpa rule lama untuk hostname yang sama (IP bisa berubah saat dibuat ulang).
-            if (($rule['hostname'] ?? '') === $hostname || empty($rule['hostname'])) {
-                if (empty($rule['hostname'])) {
-                    $catchAll = $rule;
+        // Lock yang sama dengan CloudflareTunnelService: read-modify-write
+        // ingress tidak boleh balapan dengan registrasi route hosting.
+        \Illuminate\Support\Facades\Cache::lock('cloudflare-tunnel-ingress', 30)
+            ->block(15, function () use ($tunnelToken, $configUrl, $hostname, $dockerIp) {
+                $response = Http::withToken($tunnelToken)->timeout(15)->retry(2, 200, throw: false)->get($configUrl);
+                $ingress = $response->json('result.config.ingress') ?: [];
+
+                $catchAll = null;
+                $rules = [];
+                foreach ($ingress as $rule) {
+                    // Timpa rule lama untuk hostname yang sama (IP bisa berubah saat dibuat ulang).
+                    if (($rule['hostname'] ?? '') === $hostname || empty($rule['hostname'])) {
+                        if (empty($rule['hostname'])) {
+                            $catchAll = $rule;
+                        }
+                        continue;
+                    }
+                    $rules[] = $rule;
                 }
-                continue;
-            }
-            $rules[] = $rule;
-        }
-        $rules[] = ['hostname' => $hostname, 'service' => "tcp://{$dockerIp}:22"];
-        if ($catchAll) {
-            $rules[] = $catchAll;
-        }
+                $rules[] = ['hostname' => $hostname, 'service' => "tcp://{$dockerIp}:22"];
+                if ($catchAll) {
+                    $rules[] = $catchAll;
+                }
 
-        Http::withToken($tunnelToken)->put($configUrl, ['config' => ['ingress' => array_values($rules)]]);
+                Http::withToken($tunnelToken)->timeout(15)->retry(2, 200, throw: false)
+                    ->put($configUrl, ['config' => ['ingress' => array_values($rules)]]);
+            });
     }
 
     private function submitJob(array $payload): array

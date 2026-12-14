@@ -23,6 +23,8 @@ return new class extends Migration
     public function down(): void
     {
         if (DB::getDriverName() !== 'sqlite') {
+            // Pindahkan row 'php' dulu agar ALTER tidak gagal/hilang data.
+            DB::table('hosting_projects')->where('framework', 'php')->update(['framework' => 'html']);
             DB::statement("ALTER TABLE hosting_projects MODIFY COLUMN framework ENUM('react', 'nextjs', 'python', 'html', 'laravel', 'node') NOT NULL");
         }
     }

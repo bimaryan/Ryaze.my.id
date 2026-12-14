@@ -14,15 +14,7 @@ class CronController extends Controller
     /** User berperan viewer pada project — tidak boleh menulis. */
     private function isViewerOnly(HostingProject $project): bool
     {
-        if ($project->user_id === Auth::id()) {
-            return false;
-        }
-        if (in_array(Auth::user()->role, ['superadmin', 'admin_hosting'], true)) {
-            return false;
-        }
-        $member = $project->teamMembers()->wherePivot('user_id', Auth::id())->first();
-
-        return $member && ($member->pivot->role ?? null) === 'viewer';
+        return $project->isViewerOnlyFor(Auth::user());
     }
 
     public function store(Request $request, $projectHashid)
@@ -47,7 +39,7 @@ class CronController extends Controller
 
         $request->validate([
             'command' => 'required|string|max:255',
-            'schedule_expression' => 'required|string|max:100',
+            'schedule_expression' => ['required', 'string', 'max:100', 'regex:/^[^\r\n]+$/'],
         ]);
 
         $command = trim($request->command);
@@ -69,6 +61,27 @@ class CronController extends Controller
         $firstWord = explode(' ', $command)[0];
         if (! in_array($firstWord, $allowedCronCommands, true)) {
             return back()->with('error', "Cron ditolak: command '{$firstWord}' tidak ada di daftar yang diizinkan.");
+        }
+
+        // Path jail: cron berjalan dengan cwd direktori project. Tolak path
+        // yang keluar dari situ (segmen '..' atau path absolut di luar project).
+        $projectDir = rtrim(str_replace('\\', '/', $project->projectDir()), '/');
+        foreach (preg_split('/\s+/', $command) ?: [] as $token) {
+            if ($token === '' || ! str_contains($token, '/')) {
+                continue;
+            }
+
+            $segments = explode('/', str_replace('\\', '/', $token));
+            if (in_array('..', $segments, true)) {
+                return back()->with('error', 'Cron ditolak: path tidak boleh keluar dari direktori project.');
+            }
+
+            if (str_starts_with($token, '/')) {
+                $normalized = '/' . trim($token, '/');
+                if ($normalized !== $projectDir && ! str_starts_with($normalized, $projectDir . '/')) {
+                    return back()->with('error', 'Cron ditolak: path absolut harus berada di dalam direktori project.');
+                }
+            }
         }
 
         HostingCron::create([

@@ -9,6 +9,12 @@ class HostingProject extends Model
 {
     use \App\Traits\HasHashid;
 
+    public const STATUS_ACTIVE = 'active';
+    public const STATUS_BUILDING = 'building';
+    public const STATUS_SUSPENDED = 'suspended';
+    public const STATUS_ERROR = 'error';
+    public const STATUS_UNPAID = 'unpaid';
+
     protected $fillable = [
         'user_id', 'project_name', 'framework', 'repo_source',
         'branch', 'source_type', 'ryaze_domain', 'custom_domain', 'status', 'maintenance_mode', 'force_https', 'storage_limit_mb', 'is_under_attack', 'dev_mode', 'dev_port', 'dev_pid',
@@ -75,5 +81,56 @@ class HostingProject extends Model
     public function crons()
     {
         return $this->hasMany(HostingCron::class, 'project_id');
+    }
+
+    /** Subdomain platform (bagian pertama ryaze_domain). */
+    public function subdomain(): string
+    {
+        return explode('.', (string) $this->ryaze_domain)[0];
+    }
+
+    /** Direktori project di hosting_clients_dir. Satu-satunya sumber path ini. */
+    public function projectDir(): string
+    {
+        return hosting_clients_dir() . '/' . $this->subdomain();
+    }
+
+    public function suspendFilePath(): string
+    {
+        return $this->projectDir() . '/.suspended';
+    }
+
+    /** Buat marker .suspended (Nginx membalas 503 selama marker ada). */
+    public function markSuspendedOnDisk(): void
+    {
+        $dir = $this->projectDir();
+        if (is_dir($dir)) {
+            @touch($this->suspendFilePath());
+            @chmod($this->suspendFilePath(), 0660);
+        }
+    }
+
+    /** Hapus marker .suspended. */
+    public function clearSuspendedFromDisk(): void
+    {
+        $file = $this->suspendFilePath();
+        if (file_exists($file)) {
+            @unlink($file);
+        }
+    }
+
+    /** True bila $user hanya berhak melihat (role viewer) pada project ini — tidak boleh menulis. */
+    public function isViewerOnlyFor(User $user): bool
+    {
+        if ($this->user_id === $user->id) {
+            return false;
+        }
+        if (in_array($user->role, ['superadmin', 'admin_hosting'], true)) {
+            return false;
+        }
+
+        $member = $this->teamMembers()->wherePivot('user_id', $user->id)->first();
+
+        return $member && ($member->pivot->role ?? null) === 'viewer';
     }
 }

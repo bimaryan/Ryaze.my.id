@@ -20,11 +20,20 @@ class DomainNginxStatus extends Command
      */
     public function handle()
     {
-        $domainName = $this->argument('domain');
-        $status = $this->argument('status');
+        $domainName = (string) $this->argument('domain');
+        $status = (string) $this->argument('status');
+
+        if (! in_array($status, ['pending', 'applied', 'failed'], true)
+            || ! preg_match('/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/', $domainName)) {
+            $this->error("Input tidak valid: domain='{$domainName}' status='{$status}'");
+
+            return self::FAILURE;
+        }
 
         // Pesan error ditulis worker ke storage/app/nginx/errors/{domain}.txt
-        $errorFile = storage_path('app/nginx/errors/' . $domainName . '.txt');
+        // basename() menjamin file tetap di direktori errors walau domain
+        // mengandung '../' (sudah ditolak regex di atas, ini lapis kedua).
+        $errorFile = storage_path('app/nginx/errors/' . basename($domainName) . '.txt');
         $error = null;
         if (file_exists($errorFile)) {
             $error = trim(file_get_contents($errorFile));

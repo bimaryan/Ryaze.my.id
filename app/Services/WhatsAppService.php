@@ -18,8 +18,8 @@ class WhatsAppService
     public static function send($target, $message)
     {
         try {
-            $token = Setting::getValue('wa_api_token');
-            $endpoint = Setting::getValue('wa_api_endpoint', 'https://api.ryz.my.id/api/whatsapp/v1/send-message');
+            $token = Setting::val('wa_api_token');
+            $endpoint = Setting::val('wa_api_endpoint', 'https://api.ryz.my.id/api/whatsapp/v1/send-message');
 
             if (!$token || !$endpoint) {
                 Log::warning('WhatsApp Notification skipped: WA API Token or Endpoint is not configured.');
@@ -34,7 +34,7 @@ class WhatsAppService
             // Bearer Token Authorization for the new custom API
             $response = Http::withHeaders([
                 'Authorization' => 'Bearer ' . $token
-            ])->post($endpoint, [
+            ])->timeout(15)->retry(2, 200, throw: false)->post($endpoint, [
                 'to' => $target,
                 'message' => $message
             ]);

@@ -35,7 +35,7 @@ class DigitalProductController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
             'slug' => 'nullable|string|max:255|unique:digital_products,slug',
             'description' => 'nullable|string',
@@ -45,7 +45,7 @@ class DigitalProductController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        $data = $request->except(['cover', 'file', 'is_active', 'slug']);
+        $data = collect($validated)->except(['cover', 'file', 'is_active', 'slug'])->all();
         $data['slug'] = $request->filled('slug')
             ? Str::slug($request->slug)
             : Str::slug($request->name) . '-' . Str::lower(Str::random(6));
@@ -81,7 +81,7 @@ class DigitalProductController extends Controller
 
         $product = DigitalProduct::findOrFail($decoded[0]);
 
-        $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
             'slug' => 'nullable|string|max:255|unique:digital_products,slug,' . $product->id,
             'description' => 'nullable|string',
@@ -91,7 +91,7 @@ class DigitalProductController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        $data = $request->except(['cover', 'file', 'is_active', 'slug']);
+        $data = collect($validated)->except(['cover', 'file', 'is_active', 'slug'])->all();
         $data['slug'] = $request->filled('slug')
             ? Str::slug($request->slug)
             : $product->slug;

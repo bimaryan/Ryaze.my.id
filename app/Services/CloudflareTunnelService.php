@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -56,7 +57,7 @@ class CloudflareTunnelService
             return null;
         }
 
-        $resp = Http::withToken($this->apiToken)
+        $resp = Http::withToken($this->apiToken)->timeout(15)->retry(2, 200, throw: false)
             ->get("{$this->apiBasePath()}/configurations");
 
         if (! $resp->successful()) {
@@ -84,6 +85,14 @@ class CloudflareTunnelService
      * @return bool True jika rule aktif untuk hostname tersebut.
      */
     public function registerRoute(string $hostname, string $service): bool
+    {
+        // Read-modify-write konfigurasi tunnel wajib diserialkan antar proses:
+        // dua deploy paralel tanpa lock akan saling menimpa ingress rule.
+        return Cache::lock('cloudflare-tunnel-ingress', 30)
+            ->block(15, fn (): bool => $this->registerRouteLocked($hostname, $service));
+    }
+
+    private function registerRouteLocked(string $hostname, string $service): bool
     {
         if (! $this->isConfigured()) {
             Log::warning("[CloudflareTunnel] Skip register route {$hostname} — konfigurasi tidak lengkap.");
@@ -122,6 +131,12 @@ class CloudflareTunnelService
      * Hapus ingress rule untuk hostname.
      */
     public function unregisterRoute(string $hostname): bool
+    {
+        return Cache::lock('cloudflare-tunnel-ingress', 30)
+            ->block(15, fn (): bool => $this->unregisterRouteLocked($hostname));
+    }
+
+    private function unregisterRouteLocked(string $hostname): bool
     {
         if (! $this->isConfigured()) {
             Log::warning("[CloudflareTunnel] Skip unregister route {$hostname} — konfigurasi tidak lengkap.");
@@ -176,7 +191,7 @@ class CloudflareTunnelService
             $ingress = [['service' => 'http_status:404']];
         }
 
-        $resp = Http::withToken($this->apiToken)
+        $resp = Http::withToken($this->apiToken)->timeout(15)->retry(2, 200, throw: false)
             ->put("{$this->apiBasePath()}/configurations", [
                 'config' => ['ingress' => array_map([$this, 'normalizeRule'], $ingress)],
             ]);

@@ -30,7 +30,7 @@ class PortfolioController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'title' => 'required|string|max:255',
             'description' => 'required|string',
             'tags' => 'nullable|string', // Comma separated
@@ -43,7 +43,7 @@ class PortfolioController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        $data = $request->except(['image', 'tags', 'certificate']);
+        $data = collect($validated)->except(['image', 'tags', 'certificate'])->all();
         
         if ($request->filled('tags')) {
             $tagsArray = array_map('trim', explode(',', $request->tags));
@@ -83,7 +83,7 @@ class PortfolioController extends Controller
         
         $portfolio = Portfolio::findOrFail($decoded[0]);
 
-        $request->validate([
+        $validated = $request->validate([
             'title' => 'required|string|max:255',
             'description' => 'required|string',
             'tags' => 'nullable|string',
@@ -96,7 +96,7 @@ class PortfolioController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        $data = $request->except(['image', 'tags', 'certificate']);
+        $data = collect($validated)->except(['image', 'tags', 'certificate'])->all();
         
         if ($request->filled('tags')) {
             $tagsArray = array_map('trim', explode(',', $request->tags));

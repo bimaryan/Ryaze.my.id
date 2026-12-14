@@ -118,6 +118,7 @@ class SuspendExpiredHosting extends Command
 
             $projects = HostingProject::where('user_id', $user->id)
                 ->where('status', 'active')
+                ->with('nodeApp')
                 ->get();
 
             foreach ($projects as $project) {
@@ -132,18 +133,7 @@ class SuspendExpiredHosting extends Command
                 $project->status = 'suspended';
                 $project->save();
 
-                // Buat file .suspended di root directory (Nginx akan mendeteksinya)
-                $subdomain = explode('.', $project->ryaze_domain)[0];
-                $projectDir = hosting_clients_dir()."/{$subdomain}";
-                if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
-                    $projectDir = substr(base_path(), 0, 2).str_replace('/', '\\', $projectDir);
-                }
-                $suspendFile = "{$projectDir}/.suspended";
-
-                if (is_dir($projectDir)) {
-                    @touch($suspendFile);
-                    @chmod($suspendFile, 0660);
-                }
+                $project->markSuspendedOnDisk();
 
                 // Stop proses runtime untuk framework Node-based
                 if (in_array($project->framework, ['react', 'nextjs', 'vue', 'node'], true)) {

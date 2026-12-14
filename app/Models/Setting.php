@@ -11,6 +11,22 @@ class Setting extends Model
 
     protected $fillable = ['key', 'value'];
 
+    protected static function booted(): void
+    {
+        // Cache forever hanya aman bila SEMUA jalur tulis menginvalidate,
+        // termasuk $setting->save() / update() langsung di luar setVal().
+        static::saved(function (Setting $setting) {
+            \Illuminate\Support\Facades\Cache::forget('setting_' . $setting->key);
+            if ($setting->wasChanged('key')) {
+                \Illuminate\Support\Facades\Cache::forget('setting_' . $setting->changes()['key']);
+            }
+        });
+
+        static::deleted(function (Setting $setting) {
+            \Illuminate\Support\Facades\Cache::forget('setting_' . $setting->key);
+        });
+    }
+
     /**
      * Helper to get a setting value by key.
      * Caches the value forever until updated.

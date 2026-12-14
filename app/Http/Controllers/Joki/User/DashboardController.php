@@ -145,7 +145,9 @@ class DashboardController extends Controller
             'review' => 'required|string|max:1000'
         ]);
 
-        $orderId = \Vinkla\Hashids\Facades\Hashids::decode($hashid)[0];
+        $decoded = \Vinkla\Hashids\Facades\Hashids::decode($hashid);
+        if (empty($decoded)) abort(404);
+        $orderId = $decoded[0];
         $order = JokiOrder::where('client_id', Auth::id())
             ->where('status', 'completed')
             ->findOrFail($orderId);

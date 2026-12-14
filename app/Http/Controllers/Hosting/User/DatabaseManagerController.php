@@ -45,7 +45,8 @@ class DatabaseManagerController extends Controller
             return view('pages.hosting.user.database.manager', compact('database', 'tables', 'type'));
 
         } catch (PDOException $e) {
-            return back()->with('error', 'Gagal terhubung ke database: ' . $e->getMessage());
+            \Illuminate\Support\Facades\Log::warning('DatabaseManager koneksi gagal: '.$e->getMessage());
+            return back()->with('error', 'Gagal terhubung ke database. Silakan coba lagi.');
         }
     }
 
@@ -116,7 +117,8 @@ class DatabaseManagerController extends Controller
             ));
 
         } catch (PDOException $e) {
-            return back()->with('error', 'Gagal mengeksekusi query: ' . $e->getMessage());
+            \Illuminate\Support\Facades\Log::warning('DatabaseManager query tabel gagal: '.$e->getMessage());
+            return back()->with('error', 'Gagal mengeksekusi query. Silakan coba lagi.');
         }
     }
 
@@ -141,9 +143,19 @@ class DatabaseManagerController extends Controller
 
         $query = trim($request->input('query'));
 
+        // Satu statement per request, dan larang operasi level server
+        // (user hanya berhak atas database-nya sendiri).
+        $singleStatement = rtrim($query, "; \t\n\r");
+        if (str_contains($singleStatement, ';')) {
+            return response()->json(['success' => false, 'message' => 'Hanya satu query per request yang diizinkan.'], 400);
+        }
+        if (preg_match('/\b(DROP\s+DATABASE|CREATE\s+DATABASE|USE\s|GRANT|REVOKE|CREATE\s+USER|ALTER\s+USER|DROP\s+USER|SHUTDOWN)\b/i', $query)) {
+            return response()->json(['success' => false, 'message' => 'Operasi level server tidak diizinkan dari panel ini.'], 400);
+        }
+
         try {
             $pdo = $this->getPdoConnection($database, $type);
-            
+
             $stmt = $pdo->prepare($query);
             $stmt->execute();
             
@@ -166,9 +178,11 @@ class DatabaseManagerController extends Controller
             }
 
         } catch (PDOException $e) {
+            \Illuminate\Support\Facades\Log::warning('DatabaseManager query gagal: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage()
+                'message' => 'Query gagal dijalankan. Periksa kembali sintaks dan nama tabel/kolom Anda.'
             ], 400);
         }
     }

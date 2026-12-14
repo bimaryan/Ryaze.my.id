@@ -49,8 +49,8 @@ class MigrateLegacyNodeApps extends Command
         $this->info("Menemukan {$projects->count()} project node lama.");
 
         foreach ($projects as $project) {
-            $subdomain = explode('.', $project->ryaze_domain)[0];
-            $projectDir = rtrim((string) config('hosting.client_dir', '/www/sites/hosting_clients'), '/\\') . "/{$subdomain}";
+            $subdomain = $project->subdomain();
+            $projectDir = $project->projectDir();
 
             // Apakah proses lama masih hidup (ditulis NodeServerService ke .port)?
             $wasRunning = false;

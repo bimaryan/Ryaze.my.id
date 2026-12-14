@@ -28,7 +28,7 @@ class HostingProjectReactivationService
         // Projects already running occupy a slot. 'building' is counted too because
         // the deploy job will flip it to 'active' shortly.
         $occupied = HostingProject::where('user_id', $user->id)
-            ->whereIn('status', ['active', 'building'])
+            ->whereIn('status', \App\Enums\ProjectStatus::occupyingQuota())
             ->count();
 
         // -1 means unlimited (business plan).
@@ -37,7 +37,7 @@ class HostingProjectReactivationService
         // Suspended projects are preferred over never-built ones, and older projects
         // win over newer ones. Ordering by id keeps the choice deterministic.
         $projects = HostingProject::where('user_id', $user->id)
-            ->whereIn('status', ['unpaid', 'suspended'])
+            ->whereIn('status', \App\Enums\ProjectStatus::reactivatable())
             ->orderByRaw("CASE WHEN status = 'suspended' THEN 0 ELSE 1 END")
             ->orderBy('id')
             ->get();
@@ -50,11 +50,7 @@ class HostingProjectReactivationService
             }
 
             if ($project->status === 'suspended') {
-                $subdomain = explode('.', $project->ryaze_domain)[0];
-                $suspendFile = hosting_clients_dir() . "/{$subdomain}/.suspended";
-                if (file_exists($suspendFile)) {
-                    @unlink($suspendFile);
-                }
+                $project->clearSuspendedFromDisk();
 
                 $project->update(['status' => 'active']);
                 $project->deployments()->create([

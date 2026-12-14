@@ -48,7 +48,7 @@ class StorageController extends Controller
         $items = [];
 
         foreach ($projects as $project) {
-            $subdomain = explode('.', $project->ryaze_domain)[0];
+            $subdomain = $project->subdomain();
             $projectDir = hosting_clients_dir() . "/{$subdomain}";
             $used = $this->getFolderSize($projectDir);
             $totalUsed += $used;
@@ -101,7 +101,7 @@ class StorageController extends Controller
 
         $user = Auth::user();
         $project = HostingProject::where('user_id', $user->id)->findOrFail($decoded[0]);
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
         $projectDir = hosting_clients_dir() . "/{$subdomain}";
         
         // Shared Hosting: Limit yg ditampilkan adalah limit total akun
@@ -236,7 +236,7 @@ class StorageController extends Controller
         $totalUsed = 0;
 
         foreach ($projects as $p) {
-            $subdomain = explode('.', $p->ryaze_domain)[0];
+            $subdomain = $p->subdomain();
             $totalUsed += $this->getFolderSize(hosting_clients_dir() . "/{$subdomain}");
         }
 

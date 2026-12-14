@@ -14,7 +14,8 @@ Route::post('doku/notification', [DokuNotificationController::class, 'handle'])
 
 // Supabase-like Database API
 Route::any('/v1/db/{hashid}/{path?}', [\App\Http\Controllers\Api\DatabaseApiController::class, 'handle'])
-    ->where('path', '.*');
+    ->where('path', '.*')
+    ->middleware('throttle:300,1');
 
 // AI Consultation API
 Route::post('/consultation/chat', [\App\Http\Controllers\Api\ConsultationController::class, 'chat'])->middleware('throttle:20,1');

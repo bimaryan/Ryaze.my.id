@@ -129,14 +129,7 @@ class SettingController extends Controller
                     $project->status = 'suspended';
                     $project->save();
 
-                    $subdomain = explode('.', $project->ryaze_domain)[0];
-                    $projectDir = function_exists('hosting_clients_dir') ? hosting_clients_dir()."/{$subdomain}" : storage_path("app/hosting_clients/{$subdomain}");
-                    $suspendFile = "{$projectDir}/.suspended";
-
-                    if (is_dir($projectDir)) {
-                        @touch($suspendFile);
-                        @chmod($suspendFile, 0660);
-                    }
+                    $project->markSuspendedOnDisk();
 
                     // Stop PM2 process untuk framework Node-based
                     if (in_array($project->framework, ['react', 'nextjs', 'vue', 'node'])) {

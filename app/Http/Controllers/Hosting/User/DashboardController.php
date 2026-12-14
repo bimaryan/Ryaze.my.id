@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Hosting\User;
 use App\Http\Controllers\Controller;
 use App\Jobs\AutoDeployProject;
 use App\Jobs\CopyFileOrDirectory;
-use App\Models\AffiliateCommission;
 use App\Models\HostingBilling;
 use App\Models\HostingEmail;
 use App\Models\HostingPayment;
@@ -295,7 +294,7 @@ class DashboardController extends Controller
     {
         $project = $this->getValidProject($hashed_id, true);
 
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
         $projectDir = hosting_clients_dir()."/{$subdomain}";
 
         // Membaca file .env
@@ -361,7 +360,7 @@ class DashboardController extends Controller
 
                 $logLines = [];
                 $grepReturnVar = 0;
-                @exec($grepCommand, $logLines, $grepReturnVar);
+                exec($grepCommand, $logLines, $grepReturnVar);
 
                 $uniqueIps = [];
                 foreach ($logLines as $line) {
@@ -402,7 +401,7 @@ class DashboardController extends Controller
             return $deny;
         }
 
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
         $domainExtension = substr($project->ryaze_domain, strlen($subdomain));
         $stagingSubdomain = 'staging-'.$subdomain;
         $stagingDomain = $stagingSubdomain.$domainExtension;
@@ -533,7 +532,7 @@ class DashboardController extends Controller
     public function ideLogTail(Request $request, $hashid)
     {
         $project = $this->getValidProject($hashid);
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
         $logPath = hosting_clients_dir()."/{$subdomain}/storage/logs/laravel.log";
 
         if (! is_file($logPath)) {
@@ -554,7 +553,7 @@ class DashboardController extends Controller
     public function ideLintPhp(Request $request, $hashid)
     {
         $project = $this->getValidProject($hashid);
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
         $root = hosting_clients_dir()."/{$subdomain}";
 
         // Pastikan PHP CLI tersedia
@@ -683,7 +682,7 @@ class DashboardController extends Controller
     public function getFiles(Request $request, $hashid)
     {
         $project = $this->getValidProject($hashid);
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
         $baseDir = hosting_clients_dir()."/{$subdomain}";
         if (! is_dir($baseDir)) {
             @mkdir($baseDir, 0755, true);
@@ -1137,16 +1136,7 @@ class DashboardController extends Controller
      */
     private function isViewerOnly(HostingProject $project): bool
     {
-        if ($project->user_id === Auth::id()) {
-            return false;
-        }
-        if (in_array(Auth::user()->role, ['superadmin', 'admin_hosting'], true)) {
-            return false;
-        }
-
-        $member = $project->teamMembers()->wherePivot('user_id', Auth::id())->first();
-
-        return $member && ($member->pivot->role ?? null) === 'viewer';
+        return $project->isViewerOnlyFor(Auth::user());
     }
 
     /** Mengembalikan response error untuk operasi tulis yang dilarang viewer. */
@@ -1186,7 +1176,7 @@ class DashboardController extends Controller
         if ($deny = $this->denyViewerWrite($project)) {
             return $deny;
         }
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
 
         $envPath = hosting_clients_dir()."/{$subdomain}/.env";
         if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
@@ -1227,87 +1217,112 @@ class DashboardController extends Controller
             return back()->with('error', 'Dev Server hanya tersedia untuk React, Next.js, dan Vue!');
         }
 
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
         $projectDir = hosting_clients_dir()."/{$subdomain}";
 
-        // Cari port yang tersedia dengan start random (3000-4000) untuk mem-bypass DNS negative caching
-        $port = null;
-        $startPort = rand(3000, 4000);
-
-        // Cari dari startPort ke 4000
-        for ($p = $startPort; $p <= 4000; $p++) {
-            $connection = @fsockopen('127.0.0.1', $p, $errCode, $errStr, 0.1);
-            if (! is_resource($connection)) {
-                $port = $p;
-                break;
-            }
-            fclose($connection);
-        }
-
-        // Jika belum ketemu, cari dari 3000 ke startPort
-        if (! $port) {
-            for ($p = 3000; $p < $startPort; $p++) {
-                $connection = @fsockopen('127.0.0.1', $p, $errCode, $errStr, 0.1);
-                if (! is_resource($connection)) {
-                    $port = $p;
-                    break;
-                }
-                fclose($connection);
-            }
-        }
-
+        $port = $this->findAvailablePort();
         if (! $port) {
             return back()->with('error', 'Tidak ada port yang tersedia!');
         }
 
-        // Hapus process lama jika ada (cleanup)
-        if ($project->dev_pid) {
-            $isWindows = strtoupper(substr(PHP_OS, 0, 3)) === 'WIN';
-            $devPid = (string) $project->dev_pid;
-            // dev_pid valid: angka (PID) atau nama PM2 sederhana. Selain itu abaikan
-            // (jangan pernah interpolasi nilai DB mentah ke shell).
-            if (is_numeric($devPid)) {
-                if ($isWindows) {
-                    exec('taskkill /F /T /PID ' . (int) $devPid . ' 2>nul');
-                } else {
-                    exec("docker exec -u root 1Panel-php8-aJQI sh -c 'kill -9 " . (int) $devPid . " 2>/dev/null || true'");
-                }
-            } elseif (preg_match('/^[A-Za-z0-9._-]+$/', $devPid)) {
-                if ($isWindows) {
-                    exec('pm2 delete ' . escapeshellarg($devPid) . ' 2>nul');
-                } else {
-                    exec("docker exec -u root 1Panel-php8-aJQI sh -c 'pm2 delete {$devPid} 2>/dev/null || true'");
-                }
-            }
-        }
+        $this->stopPreviousDevProcess($project);
 
-        // Mulai dev server menggunakan PM2
-        $appName = "dev{$project->id}";
-        $isWindows = strtoupper(substr(PHP_OS, 0, 3)) === 'WIN';
-        $winProjectDir = $isWindows ? substr(base_path(), 0, 2).str_replace('/', '\\', $projectDir) : $projectDir;
-
-        $pm2Wrapper = function ($cmd) use ($isWindows, $winProjectDir, $projectDir) {
-            if ($isWindows) {
-                return "cd /D \"{$winProjectDir}\" && {$cmd} 2>&1";
-            }
-
-            // PHP is already running inside the container (e.g. 1Panel-php8-aJQI), so just run it directly.
-            // We assume pm2 and npm are installed globally inside the PHP container.
-            return "cd {$projectDir} && {$cmd} 2>&1";
-        };
-
-        if ($project->framework === 'react' || $project->framework === 'vue') {
-            shell_exec($pm2Wrapper("pm2 start npm --name \"{$appName}\" -- run dev -- --port {$port}"));
-        } elseif ($project->framework === 'nextjs') {
-            shell_exec($pm2Wrapper("pm2 start npm --name \"{$appName}\" -- run dev -- -p {$port}"));
-        }
-
-        $pid = $appName; // PM2 name as identifier
-
+        $pid = $this->startPm2DevServer($project, $port, $projectDir);
         if (! $pid) {
             return back()->with('error', 'Gagal memulai Dev Server!');
         }
 
+        $this->writeDevProxyAndSymlink($project, $port, $projectDir);
+        // Update project
+        $project->update([
+            'dev_mode' => true,
+            'dev_port' => $port,
+            'dev_pid' => $pid,
+        ]);
+
+        $this->createDevDnsRecord($project, $subdomain, $port);
+
+        return back()->with('success', "Dev Server berhasil dimulai di port {$port}!");
+    }
+
+    private function findAvailablePort(): ?int
+    {
+    // Cari port yang tersedia dengan start random (3000-4000) untuk mem-bypass DNS negative caching
+    $port = null;
+    $startPort = rand(3000, 4000);
+
+    // Cari dari startPort ke 4000
+    for ($p = $startPort; $p <= 4000; $p++) {
+        $connection = @fsockopen('127.0.0.1', $p, $errCode, $errStr, 0.1);
+        if (! is_resource($connection)) {
+            $port = $p;
+            break;
+        }
+        fclose($connection);
+    }
+
+    // Jika belum ketemu, cari dari 3000 ke startPort
+
+        return $port;
+    }
+
+    private function stopPreviousDevProcess($project): void
+    {
+    // Hapus process lama jika ada (cleanup)
+    if ($project->dev_pid) {
+        $isWindows = strtoupper(substr(PHP_OS, 0, 3)) === 'WIN';
+        $devPid = (string) $project->dev_pid;
+        // dev_pid valid: angka (PID) atau nama PM2 sederhana. Selain itu abaikan
+        // (jangan pernah interpolasi nilai DB mentah ke shell).
+        if (is_numeric($devPid)) {
+            if ($isWindows) {
+                exec('taskkill /F /T /PID ' . (int) $devPid . ' 2>nul');
+            } else {
+                exec("docker exec -u root 1Panel-php8-aJQI sh -c 'kill -9 " . (int) $devPid . " 2>/dev/null || true'");
+            }
+        } elseif (preg_match('/^[A-Za-z0-9._-]+$/', $devPid)) {
+            if ($isWindows) {
+                exec('pm2 delete ' . escapeshellarg($devPid) . ' 2>nul');
+            } else {
+                exec("docker exec -u root 1Panel-php8-aJQI sh -c 'pm2 delete {$devPid} 2>/dev/null || true'");
+            }
+        }
+    }
+
+    }
+
+    private function startPm2DevServer($project, int $port, string $projectDir): string
+    {
+    // Mulai dev server menggunakan PM2
+    $appName = "dev{$project->id}";
+    $isWindows = strtoupper(substr(PHP_OS, 0, 3)) === 'WIN';
+    $winProjectDir = $isWindows ? substr(base_path(), 0, 2).str_replace('/', '\\', $projectDir) : $projectDir;
+
+    $pm2Wrapper = function ($cmd) use ($isWindows, $winProjectDir, $projectDir) {
+        if ($isWindows) {
+            return "cd /D \"{$winProjectDir}\" && {$cmd} 2>&1";
+        }
+
+        // PHP is already running inside the container (e.g. 1Panel-php8-aJQI), so just run it directly.
+        // We assume pm2 and npm are installed globally inside the PHP container.
+        return "cd {$projectDir} && {$cmd} 2>&1";
+    };
+
+    if ($project->framework === 'react' || $project->framework === 'vue') {
+        shell_exec($pm2Wrapper("pm2 start npm --name \"{$appName}\" -- run dev -- --port {$port}"));
+    } elseif ($project->framework === 'nextjs') {
+        shell_exec($pm2Wrapper("pm2 start npm --name \"{$appName}\" -- run dev -- -p {$port}"));
+    }
+
+    $pid = $appName; // PM2 name as identifier
+
+        return $pid;
+    }
+
+    private function writeDevProxyAndSymlink($project, int $port, string $projectDir): void
+    {
+        $isWindows = strtoupper(substr(PHP_OS, 0, 3)) === 'WIN';
+        $winProjectDir = $isWindows ? substr(base_path(), 0, 2).str_replace('/', '\\', $projectDir) : $projectDir;
         // Generate PHP Reverse Proxy to route dev*.ryaze.my.id to the Dev Server Port
         // This solves the issue where Laragon/OpenResty serves the default production site instead of the dev server.
         $proxyScript = <<<PHP
@@ -1389,48 +1404,45 @@ PHP;
             }
         }
 
-        // Update project
-        $project->update([
-            'dev_mode' => true,
-            'dev_port' => $port,
-            'dev_pid' => $pid,
-        ]);
-
-        // Create Cloudflare DNS for Dev Server
-        $apiToken = config('services.cloudflare.api_token');
-        $tunnelUrl = preg_replace('#^https?://#', '', rtrim(config('services.cloudflare.tunnel_url'), '/'));
-
-        $domainExtension = substr($project->ryaze_domain, strlen($subdomain));
-        $domainName = "dev{$port}".$domainExtension;
-
-        $zoneName = ltrim($domainExtension, '.');
-        $zoneId = config('services.cloudflare.zone_id');
-        $zoneReq = Http::withToken($apiToken)->get('https://api.cloudflare.com/client/v4/zones', ['name' => $zoneName]);
-        if ($zoneReq->successful() && ! empty($zoneReq->json('result'))) {
-            $zoneId = $zoneReq->json('result.0.id');
-        }
-
-        // Jangan pernah menulis API token ke log.
-        Log::info('Cloudflare DevServer DNS lookup', ['zone_id' => $zoneId]);
-
-        if ($zoneId && $apiToken && $tunnelUrl) {
-            $existing = Http::withToken($apiToken)->get("https://api.cloudflare.com/client/v4/zones/{$zoneId}/dns_records", ['type' => 'CNAME', 'name' => $domainName]);
-            if ($existing->successful() && empty($existing->json('result'))) {
-                $resp = Http::withToken($apiToken)->post("https://api.cloudflare.com/client/v4/zones/{$zoneId}/dns_records", [
-                    'type' => 'CNAME',
-                    'name' => $domainName,
-                    'content' => $tunnelUrl,
-                    'proxied' => true,
-                    'ttl' => 1,
-                ]);
-                Log::info('Cloudflare DevServer DNS created', ['status' => $resp->status()]);
-            } else {
-                Log::info('Cloudflare DevServer DNS exists or lookup failed', ['status' => $existing->status()]);
-            }
-        }
-
-        return back()->with('success', "Dev Server berhasil dimulai di port {$port}!");
     }
+
+    private function createDevDnsRecord($project, string $subdomain, int $port): void
+    {
+    // Create Cloudflare DNS for Dev Server
+    $apiToken = config('services.cloudflare.api_token');
+    $tunnelUrl = preg_replace('#^https?://#', '', rtrim(config('services.cloudflare.tunnel_url'), '/'));
+
+    $domainExtension = substr($project->ryaze_domain, strlen($subdomain));
+    $domainName = "dev{$port}".$domainExtension;
+
+    $zoneName = ltrim($domainExtension, '.');
+    $zoneId = config('services.cloudflare.zone_id');
+    $zoneReq = Http::withToken($apiToken)->get('https://api.cloudflare.com/client/v4/zones', ['name' => $zoneName]);
+    if ($zoneReq->successful() && ! empty($zoneReq->json('result'))) {
+        $zoneId = $zoneReq->json('result.0.id');
+    }
+
+    // Jangan pernah menulis API token ke log.
+    Log::info('Cloudflare DevServer DNS lookup', ['zone_id' => $zoneId]);
+
+    if ($zoneId && $apiToken && $tunnelUrl) {
+        $existing = Http::withToken($apiToken)->get("https://api.cloudflare.com/client/v4/zones/{$zoneId}/dns_records", ['type' => 'CNAME', 'name' => $domainName]);
+        if ($existing->successful() && empty($existing->json('result'))) {
+            $resp = Http::withToken($apiToken)->post("https://api.cloudflare.com/client/v4/zones/{$zoneId}/dns_records", [
+                'type' => 'CNAME',
+                'name' => $domainName,
+                'content' => $tunnelUrl,
+                'proxied' => true,
+                'ttl' => 1,
+            ]);
+            Log::info('Cloudflare DevServer DNS created', ['status' => $resp->status()]);
+        } else {
+            Log::info('Cloudflare DevServer DNS exists or lookup failed', ['status' => $existing->status()]);
+        }
+    }
+
+    }
+
 
     // Stop Dev Server
     public function stopDevServer($hashid)
@@ -1440,7 +1452,7 @@ PHP;
             return $deny;
         }
 
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
         $projectDir = hosting_clients_dir()."/{$subdomain}";
 
         if ($project->dev_pid) {
@@ -1706,7 +1718,7 @@ PHP;
         if ($deny = $this->denyViewerWrite($project, true)) {
             return $deny;
         }
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
 
         $projectDir = hosting_clients_dir()."/{$subdomain}";
         $command = trim($request->input('command', ''));
@@ -1768,154 +1780,175 @@ PHP;
             return $this->handleNodeServerCommand($firstWord, array_slice($serverTokens, 1), $project, $projectDir);
         }
 
-        // ════════ SECURITY: Deny Shell Metacharacters (anti-RCE) ════════
-        // Tanpa metacharacter shell tidak ada pipe, redirection, command
-        // substitution, glob expansion, quote-breaking, maupun escape.
-        // Dikombinasikan dengan whitelist + path-jail, kelas serangan RCE
-        // (mis: `find -exec {} +`, `curl | sh`, `cat file | nc`) menjadi mustahil.
-        $unsafeMetacharacters = [';', '&', '`', '|', '<', '>', '$', '(', ')', '{', '}', '[', ']', '*', '?', '!', '~', '#', '"', "'", '\\'];
-        foreach ($unsafeMetacharacters as $meta) {
-            if (str_contains($command, $meta)) {
+        $tokens = $this->prepareTerminalCommand($command, $cwd, $baseDir);
+        if ($tokens instanceof \Illuminate\Http\JsonResponse) {
+            return $tokens;
+        }
+
+        return $this->streamTerminalProcess($tokens, $cwd, $projectDir, $subdomain);
+    }
+
+    /**
+     * Validasi & tokenisasi perintah terminal.
+     * @return array|\Illuminate\Http\JsonResponse tokens, atau response error
+     */
+    private function prepareTerminalCommand(string $command, string $cwd, string $baseDir)
+    {
+    // ════════ SECURITY: Deny Shell Metacharacters (anti-RCE) ════════
+    // Tanpa metacharacter shell tidak ada pipe, redirection, command
+    // substitution, glob expansion, quote-breaking, maupun escape.
+    // Dikombinasikan dengan whitelist + path-jail, kelas serangan RCE
+    // (mis: `find -exec {} +`, `curl | sh`, `cat file | nc`) menjadi mustahil.
+    $unsafeMetacharacters = [';', '&', '`', '|', '<', '>', '$', '(', ')', '{', '}', '[', ']', '*', '?', '!', '~', '#', '"', "'", '\\'];
+    foreach ($unsafeMetacharacters as $meta) {
+        if (str_contains($command, $meta)) {
+            return response()->json([
+                'output' => "⛔ Karakter '{$meta}' tidak diizinkan di web terminal (mencegah injection & chaining perintah).",
+                'exit_code' => 1,
+            ]);
+        }
+    }
+
+    if (preg_match('/[\x00-\x08\x0a-\x1f\x7f]/', $command)) {
+        return response()->json([
+            'output' => '⛔ Perintah mengandung karakter kontrol yang tidak diizinkan.',
+            'exit_code' => 1,
+        ]);
+    }
+
+    // ── Tokenisasi perintah (dieksekusi TANPA shell) ──
+    $tokens = array_values(array_filter(preg_split('/\s+/', $command), fn ($t) => $t !== ''));
+    $firstWord = $tokens[0] ?? '';
+    $isArtisan = $firstWord === 'php' && ($tokens[1] ?? '') === 'artisan';
+
+    // ════════ SECURITY: Command Whitelist ════════
+    if (! $isArtisan && ! in_array($firstWord, $this->allowedCommands, true)) {
+        return response()->json([
+            'output' => "⛔ Command '{$firstWord}' tidak diizinkan.\nCommand yang diizinkan: ".implode(', ', $this->allowedCommands),
+            'exit_code' => 1,
+        ]);
+    }
+
+    // Auto-append --force untuk artisan interaktif (terminal non-interactive)
+    if ($isArtisan) {
+        $interactiveArtisan = ['migrate', 'migrate:fresh', 'migrate:refresh', 'migrate:reset', 'db:seed', 'db:wipe', 'key:generate'];
+        if (array_intersect($tokens, $interactiveArtisan) && ! in_array('--force', $tokens, true)) {
+            $tokens[] = '--force';
+        }
+    }
+
+    // ════════ SECURITY: Path Jail — argumen bernama path wajib berada di dalam project ════════
+    foreach (array_slice($tokens, 1) as $arg) {
+        if ($arg === '' || str_starts_with($arg, '-') || preg_match('/^[a-zA-Z][a-zA-Z0-9+.\-]*:\/\//', $arg)) {
+            continue; // flag / opsional URL (mis: curl, git)
+        }
+        if (str_contains($arg, '/')) {
+            $candidate = str_starts_with($arg, '/')
+                ? $arg
+                : rtrim(str_replace('\\', '/', $cwd), '/').'/'.$arg;
+            $candidateNorm = $this->normalizeTerminalPath($candidate);
+            if ($candidateNorm !== $baseDir && ! str_starts_with($candidateNorm.'/', $baseDir.'/')) {
+                Log::warning('[TERMINAL_BLOCKED] User '.Auth::id()." path-escape attempt: {$arg}");
+
                 return response()->json([
-                    'output' => "⛔ Karakter '{$meta}' tidak diizinkan di web terminal (mencegah injection & chaining perintah).",
+                    'output' => "⛔ Path '{$arg}' berada di luar direktori project.",
                     'exit_code' => 1,
                 ]);
             }
         }
+    }
 
-        if (preg_match('/[\x00-\x08\x0a-\x1f\x7f]/', $command)) {
-            return response()->json([
-                'output' => '⛔ Perintah mengandung karakter kontrol yang tidak diizinkan.',
-                'exit_code' => 1,
-            ]);
+
+        return $tokens;
+    }
+
+    private function streamTerminalProcess(array $tokens, string $cwd, string $projectDir, string $subdomain)
+    {
+    // ════════ SECURITY: lingkungan sanitasi (tanpa kredensial utama) ════════
+    set_time_limit(630);
+
+    session()->save(); // Mencegah session lock
+
+    return response()->stream(function () use ($tokens, $cwd, $projectDir, $subdomain) {
+        // Disable output buffering
+        while (ob_get_level() > 0) {
+            ob_end_flush();
         }
+        // Send initial dummy line to force headers to send
+        echo "\n";
+        flush();
 
-        // ── Tokenisasi perintah (dieksekusi TANPA shell) ──
-        $tokens = array_values(array_filter(preg_split('/\s+/', $command), fn ($t) => $t !== ''));
-        $firstWord = $tokens[0] ?? '';
-        $isArtisan = $firstWord === 'php' && ($tokens[1] ?? '') === 'artisan';
+        $descriptors = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['pipe', 'w'],
+        ];
 
-        // ════════ SECURITY: Command Whitelist ════════
-        if (! $isArtisan && ! in_array($firstWord, $this->allowedCommands, true)) {
-            return response()->json([
-                'output' => "⛔ Command '{$firstWord}' tidak diizinkan.\nCommand yang diizinkan: ".implode(', ', $this->allowedCommands),
-                'exit_code' => 1,
-            ]);
-        }
-
-        // Auto-append --force untuk artisan interaktif (terminal non-interactive)
-        if ($isArtisan) {
-            $interactiveArtisan = ['migrate', 'migrate:fresh', 'migrate:refresh', 'migrate:reset', 'db:seed', 'db:wipe', 'key:generate'];
-            if (array_intersect($tokens, $interactiveArtisan) && ! in_array('--force', $tokens, true)) {
-                $tokens[] = '--force';
-            }
-        }
-
-        // ════════ SECURITY: Path Jail — argumen bernama path wajib berada di dalam project ════════
-        foreach (array_slice($tokens, 1) as $arg) {
-            if ($arg === '' || str_starts_with($arg, '-') || preg_match('/^[a-zA-Z][a-zA-Z0-9+.\-]*:\/\//', $arg)) {
-                continue; // flag / opsional URL (mis: curl, git)
-            }
-            if (str_contains($arg, '/')) {
-                $candidate = str_starts_with($arg, '/')
-                    ? $arg
-                    : rtrim(str_replace('\\', '/', $cwd), '/').'/'.$arg;
-                $candidateNorm = $this->normalizeTerminalPath($candidate);
-                if ($candidateNorm !== $baseDir && ! str_starts_with($candidateNorm.'/', $baseDir.'/')) {
-                    Log::warning('[TERMINAL_BLOCKED] User '.Auth::id()." path-escape attempt: {$arg}");
-
-                    return response()->json([
-                        'output' => "⛔ Path '{$arg}' berada di luar direktori project.",
-                        'exit_code' => 1,
-                    ]);
-                }
-            }
-        }
-
-        // ════════ SECURITY: lingkungan sanitasi (tanpa kredensial utama) ════════
-        @set_time_limit(630);
-
-        session()->save(); // Mencegah session lock
-
-        return response()->stream(function () use ($tokens, $cwd, $projectDir, $subdomain) {
-            // Disable output buffering
-            while (ob_get_level() > 0) {
-                ob_end_flush();
-            }
-            // Send initial dummy line to force headers to send
-            echo "\n";
+        $env = $this->terminalEnv();
+        $process = proc_open($tokens, $descriptors, $pipes, $cwd, $env);
+        if (! is_resource($process)) {
+            echo json_encode(['error' => 'Gagal menjalankan perintah.'])."\n";
             flush();
 
-            $descriptors = [
-                0 => ['pipe', 'r'],
-                1 => ['pipe', 'w'],
-                2 => ['pipe', 'w'],
-            ];
+            return;
+        }
 
-            $env = $this->terminalEnv();
-            $process = proc_open($tokens, $descriptors, $pipes, $cwd, $env);
-            if (! is_resource($process)) {
-                echo json_encode(['error' => 'Gagal menjalankan perintah.'])."\n";
+        fclose($pipes[0]);
+        stream_set_blocking($pipes[1], false);
+        stream_set_blocking($pipes[2], false);
+
+        $start = microtime(true);
+        $timeout = 600;
+
+        while (true) {
+            $chunkOutput = '';
+            foreach ([1, 2] as $fd) {
+                $chunk = stream_get_contents($pipes[$fd]);
+                if ($chunk !== false && $chunk !== '') {
+                    $chunkOutput .= $chunk;
+                }
+            }
+
+            if ($chunkOutput !== '') {
+                $chunkOutput = str_replace($projectDir, '/'.$subdomain, $chunkOutput);
+                if (str_starts_with(str_replace('\\', '/', $cwd), str_replace('\\', '/', $projectDir))) {
+                    $relative = ltrim(substr(str_replace('\\', '/', $cwd), strlen(str_replace('\\', '/', $projectDir))), '/');
+                    $chunkOutput = str_replace($cwd, '/'.$subdomain.($relative !== '' ? '/'.$relative : ''), $chunkOutput);
+                }
+                echo json_encode(['output' => $chunkOutput])."\n";
                 flush();
-
-                return;
             }
 
-            fclose($pipes[0]);
-            stream_set_blocking($pipes[1], false);
-            stream_set_blocking($pipes[2], false);
-
-            $start = microtime(true);
-            $timeout = 600;
-
-            while (true) {
-                $chunkOutput = '';
-                foreach ([1, 2] as $fd) {
-                    $chunk = stream_get_contents($pipes[$fd]);
-                    if ($chunk !== false && $chunk !== '') {
-                        $chunkOutput .= $chunk;
-                    }
-                }
-
-                if ($chunkOutput !== '') {
-                    $chunkOutput = str_replace($projectDir, '/'.$subdomain, $chunkOutput);
-                    if (str_starts_with(str_replace('\\', '/', $cwd), str_replace('\\', '/', $projectDir))) {
-                        $relative = ltrim(substr(str_replace('\\', '/', $cwd), strlen(str_replace('\\', '/', $projectDir))), '/');
-                        $chunkOutput = str_replace($cwd, '/'.$subdomain.($relative !== '' ? '/'.$relative : ''), $chunkOutput);
-                    }
-                    echo json_encode(['output' => $chunkOutput])."\n";
-                    flush();
-                }
-
-                $status = proc_get_status($process);
-                if (! $status['running']) {
-                    echo json_encode(['exit_code' => $status['exitcode'], 'cwd' => $cwd])."\n";
-                    flush();
-                    break;
-                }
-                if ((microtime(true) - $start) > $timeout) {
-                    proc_terminate($process, 9);
-                    echo json_encode([
-                        'output' => "\n\n⏱ Perintah dihentikan karena melebihi batas waktu ({$timeout}s).",
-                        'exit_code' => 124,
-                        'cwd' => $cwd,
-                    ])."\n";
-                    flush();
-                    break;
-                }
-
-                usleep(50000);
+            $status = proc_get_status($process);
+            if (! $status['running']) {
+                echo json_encode(['exit_code' => $status['exitcode'], 'cwd' => $cwd])."\n";
+                flush();
+                break;
+            }
+            if ((microtime(true) - $start) > $timeout) {
+                proc_terminate($process, 9);
+                echo json_encode([
+                    'output' => "\n\n⏱ Perintah dihentikan karena melebihi batas waktu ({$timeout}s).",
+                    'exit_code' => 124,
+                    'cwd' => $cwd,
+                ])."\n";
+                flush();
+                break;
             }
 
-            fclose($pipes[1]);
-            fclose($pipes[2]);
-            proc_close($process);
-        }, 200, [
-            'Cache-Control' => 'no-cache',
-            'Content-Type' => 'application/x-ndjson',
-            'X-Accel-Buffering' => 'no',
-        ]);
+            usleep(50000);
+        }
+
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($process);
+    }, 200, [
+        'Cache-Control' => 'no-cache',
+        'Content-Type' => 'application/x-ndjson',
+        'X-Accel-Buffering' => 'no',
+    ]);
     }
+
 
     /**
      * Resolusi path untuk perintah 'cd' — murni di PHP, tanpa shell.
@@ -1990,7 +2023,7 @@ PHP;
      */
     private function handleNodeServerCommand(string $cmd, array $args, HostingProject $project, string $projectDir)
     {
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
         // Masker path absolut ke bentuk yang aman ditampilkan.
         $mask = fn (string $text): string => str_replace($projectDir, '/'.$subdomain, str_replace('\\', '/', $text));
 
@@ -2274,21 +2307,17 @@ PHP;
             $invoiceAmount += $adminFee;
         }
 
-        $activeBilling = $user->hostingBillings()->where('status', 'active')->latest()->first();
-        $oldPlanBaseStorage = $activeBilling ? (User::getPlanLimits($activeBilling->plan)['storage_mb'] ?? 1024) : 1024;
-        $currentLimit = $user->hosting_storage_limit_mb ?? 1024;
-        $extraStorage = max(0, $currentLimit - $oldPlanBaseStorage);
-
         if ($invoiceAmount <= 0) {
             // Activate immediately
             // Free plan: berlaku 10 tahun. Paid plan (gratis via voucher): berlaku 1 bulan.
             $isFree = ($selectedPlan === 'free');
             $newDueDate = $isFree ? now()->addYears(10) : ($billingCycle === 'yearly' ? now()->addYear() : now()->addMonth());
 
-            DB::transaction(function () use ($consumeVoucher, $user, $selectedPlan, $newDueDate, $planLimits, $extraStorage, $planPrice, $billingCycle) {
+            DB::transaction(function () use ($consumeVoucher, $user, $selectedPlan, $newDueDate, $planPrice, $billingCycle) {
             $consumeVoucher();
 
             $activeBilling = $user->hostingBillings()->where('status', 'active')->latest()->lockForUpdate()->first();
+            $previousPlan = $activeBilling?->plan;
 
             if ($activeBilling) {
                 // Nonaktifkan semua billing aktif lain agar tidak ada duplikat
@@ -2317,7 +2346,7 @@ PHP;
                     'next_due_date' => $newDueDate,
                 ]);
             }
-            $user->update(['hosting_storage_limit_mb' => $planLimits['storage_mb'] + $extraStorage]);
+            $user->syncStorageLimitToPlan($selectedPlan, $previousPlan);
 
             // Hapus tagihan unpaid sebelumnya jika ada
             HostingPayment::where('user_id', $user->id)->where('invoice_number', 'like', 'HST-INV-%')->where('status', 'unpaid')->delete();
@@ -2423,35 +2452,9 @@ PHP;
             'paid_at' => now(),
         ]);
 
-        // Berikan komisi afiliasi (jika ada)
-        if ($user->referred_by) {
-            $referrer = $user->referrer;
-            if ($referrer) {
-                $commissionAmount = $invoice->amount * 0.10; // 10%
-
-                AffiliateCommission::create([
-                    'user_id' => $referrer->id,
-                    'referred_user_id' => $user->id,
-                    'amount' => $commissionAmount,
-                    'description' => 'Pembayaran Langganan Hosting',
-                    'status' => 'paid',
-                ]);
-
-                $referrer->wallet()->firstOrCreate(['user_id' => $referrer->id], ['balance' => 0]);
-                $referrerWallet = $referrer->wallet()->lockForUpdate()->first();
-                $referrerWallet->increment('balance', $commissionAmount);
-
-                WalletTransaction::create([
-                    'wallet_id' => $referrerWallet->id,
-                    'amount' => $commissionAmount,
-                    'type' => 'credit',
-                    'description' => 'Komisi Affiliate: Pembayaran Langganan Hosting',
-                    'status' => 'completed',
-                ]);
-
-                $referrer->notify(new SystemNotification('Anda mendapatkan komisi afiliasi sebesar Rp '.number_format($commissionAmount, 0, ',', '.').' dari referal Anda.', 'success'));
-            }
-        }
+        // Berikan komisi afiliasi (jika ada) — satu implementasi di service.
+        app(\App\Services\PaymentFulfillmentService::class)
+            ->distributeAffiliateCommission($user, $invoice->amount, 'Pembayaran Langganan Hosting');
 
         // Update atau buat langganan
         $billing = HostingBilling::where('user_id', $user->id)
@@ -2460,9 +2463,7 @@ PHP;
             ->lockForUpdate()
             ->first();
 
-        $oldPlanBaseStorage = $billing ? (User::getPlanLimits($billing->plan)['storage_mb'] ?? 1024) : 1024;
-        $currentLimit = $user->hosting_storage_limit_mb ?? 1024;
-        $extraStorage = max(0, $currentLimit - $oldPlanBaseStorage);
+        $previousPlan = $billing?->plan;
 
         $selectedPlan = $invoice->notes;
         $billingCycle = 'monthly';
@@ -2472,8 +2473,6 @@ PHP;
             $selectedPlan = $decodedNotes['plan'] ?? 'starter';
             $billingCycle = $decodedNotes['billing_cycle'] ?? 'monthly';
         }
-
-        $planLimits = User::getPlanLimits($selectedPlan);
 
         if ($billing) {
             // Nonaktifkan semua billing aktif lain agar tidak ada duplikat
@@ -2508,7 +2507,7 @@ PHP;
         }
 
         // Update storage limit according to plan
-        $user->update(['hosting_storage_limit_mb' => $planLimits['storage_mb'] + $extraStorage]);
+        $user->syncStorageLimitToPlan($selectedPlan, $previousPlan);
 
         return ['selectedPlan' => $selectedPlan, 'invoiceNumber' => $invoice->invoice_number];
         });
@@ -2543,7 +2542,7 @@ PHP;
         if ($deny = $this->denyViewerWrite($project)) {
             return $deny;
         }
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
         $projectDir = hosting_clients_dir()."/{$subdomain}";
 
         // 1. Hapus Record DNS Cloudflare
@@ -2586,36 +2585,7 @@ PHP;
 
     private function deleteCloudflareDNS($domainName)
     {
-        $apiToken = config('services.cloudflare.api_token');
-
-        if (! $apiToken) {
-            return;
-        }
-
-        $zoneName = explode('.', $domainName, 2)[1] ?? $domainName;
-        $zoneId = config('services.cloudflare.zone_id');
-
-        $zoneReq = Http::withToken($apiToken)->get('https://api.cloudflare.com/client/v4/zones', ['name' => $zoneName]);
-        if ($zoneReq->successful() && ! empty($zoneReq->json('result'))) {
-            $zoneId = $zoneReq->json('result.0.id');
-        }
-
-        if (! $zoneId) {
-            return;
-        }
-
-        // Cari Record ID
-        $response = Http::withToken($apiToken)
-            ->get("https://api.cloudflare.com/client/v4/zones/{$zoneId}/dns_records", [
-                'type' => 'CNAME',
-                'name' => $domainName,
-            ]);
-
-        if ($response->successful() && ! empty($response->json('result'))) {
-            $recordId = $response->json('result.0.id');
-            // Hapus Record
-            Http::withToken($apiToken)->delete("https://api.cloudflare.com/client/v4/zones/{$zoneId}/dns_records/{$recordId}");
-        }
+        app(\App\Services\CloudflareDnsService::class)->deleteCnameRecord($domainName);
     }
 
     public function updateSettings(Request $request, $hashid)
@@ -2624,7 +2594,7 @@ PHP;
         if ($deny = $this->denyViewerWrite($project)) {
             return $deny;
         }
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
         $projectDir = hosting_clients_dir()."/{$subdomain}";
 
         // Ambil data checkbox
@@ -2724,7 +2694,7 @@ PHP;
     public function downloadBackup($hashid)
     {
         $project = $this->getValidProject($hashid);
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
         $projectDir = hosting_clients_dir()."/{$subdomain}";
 
         if (! is_dir($projectDir)) {
@@ -2770,7 +2740,7 @@ PHP;
         if ($denyWrite = $this->denyViewerWrite($project)) {
             return $denyWrite;
         }
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
         $projectDir = hosting_clients_dir()."/{$subdomain}";
 
         if (! is_dir($projectDir)) {
@@ -2826,7 +2796,9 @@ PHP;
 
     public function inviteTeamMember(Request $request, $hashid)
     {
-        $project = HostingProject::findOrFail(Hashids::decode($hashid)[0]);
+        $decoded = Hashids::decode($hashid);
+        if (empty($decoded)) abort(404);
+        $project = HostingProject::findOrFail($decoded[0]);
 
         if ($project->user_id !== Auth::id()) {
             return back()->with('error', 'Hanya pemilik project yang dapat mengundang anggota.');
@@ -2858,7 +2830,9 @@ PHP;
 
     public function removeTeamMember($hashid, $userId)
     {
-        $project = HostingProject::findOrFail(Hashids::decode($hashid)[0]);
+        $decoded = Hashids::decode($hashid);
+        if (empty($decoded)) abort(404);
+        $project = HostingProject::findOrFail($decoded[0]);
 
         if ($project->user_id !== Auth::id()) {
             return back()->with('error', 'Hanya pemilik project yang dapat menghapus anggota.');
@@ -2871,7 +2845,7 @@ PHP;
 
     private function getProjectRootDir($project)
     {
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
         $baseDir = hosting_clients_dir()."/{$subdomain}";
         if (! is_dir($baseDir)) {
             @mkdir($baseDir, 0755, true);

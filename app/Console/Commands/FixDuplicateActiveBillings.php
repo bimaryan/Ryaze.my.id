@@ -85,7 +85,7 @@ class FixDuplicateActiveBillings extends Command
             if ($currentStorageMb < $correctStorageMb) {
                 $this->line("  → Update storage: {$currentStorageMb} MB → {$correctStorageMb} MB (sesuai plan {$latestBilling->plan})");
                 if (!$isDryRun) {
-                    $user->update(['hosting_storage_limit_mb' => $correctStorageMb]);
+                    $user->syncStorageLimitToPlan($latestBilling->plan, $latestBilling->plan);
                 }
             } else {
                 $this->line("  → Storage OK: {$currentStorageMb} MB (base: {$correctStorageMb} MB + extra: {$extraStorage} MB)");

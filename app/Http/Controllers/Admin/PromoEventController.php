@@ -73,7 +73,7 @@ class PromoEventController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'title' => 'required|string|max:255',
             'description' => 'nullable|string',
             'target_url' => 'nullable|url',
@@ -82,7 +82,7 @@ class PromoEventController extends Controller
             'banner_image' => 'nullable|image|max:2048',
         ]);
 
-        $data = $request->except('banner_image');
+        $data = collect($validated)->except('banner_image')->all();
         $data['is_active'] = $request->has('is_active');
 
         if ($request->hasFile('banner_image')) {
@@ -103,7 +103,7 @@ class PromoEventController extends Controller
     public function update(Request $request, $hashid)
     {
         $promo_event = PromoEvent::findByHashidOrFail($hashid);
-        $request->validate([
+        $validated = $request->validate([
             'title' => 'required|string|max:255',
             'description' => 'nullable|string',
             'target_url' => 'nullable|url',
@@ -112,7 +112,7 @@ class PromoEventController extends Controller
             'banner_image' => 'nullable|image|max:3048',
         ]);
 
-        $data = $request->except('banner_image');
+        $data = collect($validated)->except('banner_image')->all();
         $data['is_active'] = $request->has('is_active');
 
         if ($request->hasFile('banner_image')) {

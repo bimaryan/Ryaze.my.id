@@ -26,15 +26,7 @@ class DomainController extends Controller
     /** User berperan viewer pada project — tidak boleh menulis. */
     private function isViewerOnly(HostingProject $project): bool
     {
-        if ($project->user_id === Auth::id()) {
-            return false;
-        }
-        if (in_array(Auth::user()->role, ['superadmin', 'admin_hosting'], true)) {
-            return false;
-        }
-        $member = $project->teamMembers()->wherePivot('user_id', Auth::id())->first();
-
-        return $member && ($member->pivot->role ?? null) === 'viewer';
+        return $project->isViewerOnlyFor(Auth::user());
     }
 
     /**

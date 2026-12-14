@@ -32,7 +32,7 @@ class IdeChatService
 
         IdeChatMessage::create(['ide_chat_id' => $chat->id, 'role' => 'user', 'content' => mb_substr($message, 0, 60000)]);
 
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
         $projectDir = hosting_clients_dir() . "/{$subdomain}";
         $envPath = $projectDir . '/.env';
         $userApiKey = null;

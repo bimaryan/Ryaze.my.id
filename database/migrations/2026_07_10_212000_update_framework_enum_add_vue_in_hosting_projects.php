@@ -20,8 +20,10 @@ return new class extends Migration
      */
     public function down(): void
     {
-        // Reverting this might cause data loss if there are 'vue' rows, so we just remove 'vue' from enum definition
         if (DB::getDriverName() !== 'sqlite') {
+            // Pindahkan row vue/nuxtjs ke html dulu agar ALTER enum tidak
+            // gagal di strict mode dan tidak kehilangan data diam-diam.
+            DB::table('hosting_projects')->whereIn('framework', ['vue', 'nuxtjs'])->update(['framework' => 'html']);
             DB::statement("ALTER TABLE hosting_projects MODIFY COLUMN framework ENUM('react', 'nextjs', 'python', 'html', 'laravel', 'node', 'php') NOT NULL");
         }
     }

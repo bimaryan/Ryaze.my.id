@@ -50,7 +50,7 @@ class ArticleController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'title' => 'required|string|max:255',
             'category_id' => 'nullable|exists:article_categories,id',
             'excerpt' => 'nullable|string|max:500',
@@ -63,7 +63,7 @@ class ArticleController extends Controller
             'meta_description' => 'nullable|string|max:160',
         ]);
 
-        $data = $request->except(['cover_image', 'tags']);
+        $data = collect($validated)->except(['cover_image', 'tags'])->all();
         $data['body'] = $this->sanitizeBody((string) ($data['body'] ?? ''));
         $data['user_id'] = Auth::id();
         $data['is_featured'] = $request->has('is_featured');
@@ -139,7 +139,7 @@ class ArticleController extends Controller
         
         $article = Article::findOrFail($decoded[0]);
 
-        $request->validate([
+        $validated = $request->validate([
             'title' => 'required|string|max:255',
             'category_id' => 'nullable|exists:article_categories,id',
             'excerpt' => 'nullable|string|max:500',
@@ -152,7 +152,7 @@ class ArticleController extends Controller
             'meta_description' => 'nullable|string|max:160',
         ]);
 
-        $data = $request->except(['cover_image', 'tags']);
+        $data = collect($validated)->except(['cover_image', 'tags'])->all();
         $data['body'] = $this->sanitizeBody((string) ($data['body'] ?? ''));
         $data['is_featured'] = $request->has('is_featured');
 
@@ -259,7 +259,7 @@ class ArticleController extends Controller
 
     public function uploadImage(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'image' => 'required|image|mimes:jpeg,png,jpg,gif,webp|max:5120',
         ]);
 
@@ -279,7 +279,7 @@ class ArticleController extends Controller
 
     public function import(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'file' => 'required|file|mimes:xlsx,csv,xls|max:5120',
         ]);
 

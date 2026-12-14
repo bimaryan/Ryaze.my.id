@@ -48,6 +48,20 @@ class TerminateExpiredHosting extends Command
         $this->info(($dryRun ? '[DRY-RUN] ' : '')."Ditemukan {$projects->count()} kandidat project suspended > {$days} hari.");
         $this->newLine();
 
+        // Prefetch sekali (hindari query per-project di dalam loop).
+        $candidateUserIds = $projects->pluck('user_id')->filter()->unique();
+        $activeBillingUserIds = HostingBilling::whereIn('user_id', $candidateUserIds)
+            ->where('status', 'active')
+            ->where('next_due_date', '>', $now)
+            ->pluck('user_id')
+            ->flip()
+            ->all();
+        $projectCountsByUser = HostingProject::whereIn('user_id', $candidateUserIds)
+            ->selectRaw('user_id, COUNT(*) as aggregate')
+            ->groupBy('user_id')
+            ->pluck('aggregate', 'user_id')
+            ->all();
+
         $terminated = 0;
 
         foreach ($projects as $project) {
@@ -62,26 +76,19 @@ class TerminateExpiredHosting extends Command
 
             // Jangan terminate jika user saat ini punya langganan aktif yang belum jatuh tempo
             if ($user) {
-                $hasActiveBilling = HostingBilling::where('user_id', $user->id)
-                    ->where('status', 'active')
-                    ->where('next_due_date', '>', $now)
-                    ->exists();
-
-                if ($hasActiveBilling) {
+                if (isset($activeBillingUserIds[$user->id])) {
                     $this->line("  ⏭ Skip {$project->project_name}: user {$user->email} masih memiliki langganan aktif.");
 
                     continue;
                 }
             }
 
-            $subdomain = explode('.', $project->ryaze_domain)[0];
+            $subdomain = $project->subdomain();
             $projectDir = hosting_clients_dir()."/{$subdomain}";
             $userName = $user?->name ?? 'Unknown';
 
             // Database disimpan per user_id, jadi hanya hapus database jika ini project terakhir milik user
-            $hasOtherProjects = HostingProject::where('user_id', $project->user_id)
-                ->where('id', '!=', $project->id)
-                ->exists();
+            $hasOtherProjects = (($projectCountsByUser[$project->user_id] ?? 0) > 1);
 
             $this->line("─── Project: {$project->project_name} ({$project->ryaze_domain}) ───");
             $this->line("  User: {$userName} | Suspended sejak: {$project->updated_at->format('d M Y H:i')}");
@@ -105,12 +112,24 @@ class TerminateExpiredHosting extends Command
             $this->stopBackgroundProcesses($project);
             $this->deleteCloudflareDns($project->ryaze_domain);
             $this->deletePhysicalDirectory($projectDir);
-            if (! $hasOtherProjects) {
-                $this->deleteDatabases($project);
-            } else {
-                $this->line('  ℹ Database user dilewati sementara (masih ada project lain milik user ini).');
+
+            // Penghapusan record DB (database user + relasi project) atomik:
+            // bila salah satu gagal, tidak ada record setengah terhapus.
+            try {
+                \Illuminate\Support\Facades\DB::transaction(function () use ($project, $hasOtherProjects) {
+                    if (! $hasOtherProjects) {
+                        $this->deleteDatabases($project);
+                    } else {
+                        $this->line('  ℹ Database user dilewati sementara (masih ada project lain milik user ini).');
+                    }
+                    $this->deleteProjectRelations($project);
+                });
+            } catch (\Throwable $e) {
+                Log::error("[TerminateExpiredHosting] Gagal menghapus record DB project #{$project->id}: ".$e->getMessage());
+                $this->line('  ⚠ Gagal menghapus record database project: '.$e->getMessage());
+
+                continue;
             }
-            $this->deleteProjectRelations($project);
 
             Log::info("[TerminateExpiredHosting] Project terminated: {$project->project_name} ({$project->ryaze_domain})", [
                 'project_id' => $project->id,
@@ -155,34 +174,8 @@ class TerminateExpiredHosting extends Command
 
     private function deleteCloudflareDns(string $domainName): void
     {
-        $apiToken = config('services.cloudflare.api_token');
-        if (! $apiToken) {
-            return;
-        }
-
         try {
-            $zoneName = explode('.', $domainName, 2)[1] ?? $domainName;
-            $zoneId = config('services.cloudflare.zone_id');
-            $zoneReq = Http::withToken($apiToken)
-                ->get('https://api.cloudflare.com/client/v4/zones', ['name' => $zoneName]);
-            if ($zoneReq->successful() && ! empty($zoneReq->json('result'))) {
-                $zoneId = $zoneReq->json('result.0.id');
-            }
-
-            if (! $zoneId) {
-                return;
-            }
-
-            $response = Http::withToken($apiToken)
-                ->get("https://api.cloudflare.com/client/v4/zones/{$zoneId}/dns_records", [
-                    'type' => 'CNAME',
-                    'name' => $domainName,
-                ]);
-
-            if ($response->successful() && ! empty($response->json('result'))) {
-                $recordId = $response->json('result.0.id');
-                Http::withToken($apiToken)
-                    ->delete("https://api.cloudflare.com/client/v4/zones/{$zoneId}/dns_records/{$recordId}");
+            if (app(\App\Services\CloudflareDnsService::class)->deleteCnameRecord($domainName)) {
                 $this->line('  ✓ DNS Cloudflare dihapus.');
             }
         } catch (\Throwable $e) {

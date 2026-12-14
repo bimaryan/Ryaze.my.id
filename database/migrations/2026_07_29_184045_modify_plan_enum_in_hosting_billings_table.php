@@ -23,6 +23,8 @@ return new class extends Migration
     public function down(): void
     {
         if (DB::getDriverName() !== 'sqlite') {
+            // Row 'free' harus dipindah dulu agar tidak di luar enum lama.
+            DB::table('hosting_billings')->where('plan', 'free')->update(['plan' => 'starter']);
             DB::statement("ALTER TABLE hosting_billings MODIFY COLUMN plan ENUM('starter', 'pro', 'business') NOT NULL DEFAULT 'starter'");
         }
     }

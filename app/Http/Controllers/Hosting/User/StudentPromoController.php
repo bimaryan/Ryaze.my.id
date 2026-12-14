@@ -139,14 +139,8 @@ class StudentPromoController extends Controller
      */
     private function grantFreePlan(User $user, string $planSlug, int $days, ?string $nim = null): void
     {
-        $planLimits = User::getPlanLimits($planSlug);
-
         $activeBilling = $user->hostingBillings()->where('status', 'active')->latest()->first();
-        $oldPlanBaseStorage = $activeBilling
-            ? (User::getPlanLimits($activeBilling->plan)['storage_mb'] ?? 1024)
-            : 1024;
-        $currentLimit = $user->hosting_storage_limit_mb ?? 1024;
-        $extraStorage = max(0, $currentLimit - $oldPlanBaseStorage);
+        $previousPlan = $activeBilling?->plan;
 
         $newDueDate = now()->addDays($days);
 
@@ -177,7 +171,7 @@ class StudentPromoController extends Controller
             ]);
         }
 
-        $user->update(['hosting_storage_limit_mb' => ($planLimits['storage_mb'] ?? 1024) + $extraStorage]);
+        $user->syncStorageLimitToPlan($planSlug, $previousPlan);
 
         HostingPayment::where('user_id', $user->id)
             ->where('invoice_number', 'like', 'HST-INV-%')

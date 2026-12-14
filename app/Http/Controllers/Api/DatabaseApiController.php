@@ -8,7 +8,6 @@ use Illuminate\Http\Request;
 use Tqdev\PhpCrudApi\Api;
 use Tqdev\PhpCrudApi\Config\Config;
 use Tqdev\PhpCrudApi\RequestFactory;
-use Tqdev\PhpCrudApi\ResponseUtils;
 
 class DatabaseApiController extends Controller
 {
@@ -29,11 +28,9 @@ class DatabaseApiController extends Controller
             return response()->json(['error' => 'Invalid database ID.'], 404);
         }
 
-        $database = HostingDatabase::where('id', $decoded[0])
-            ->where('api_key', $apiKey)
-            ->first();
+        $database = HostingDatabase::where('id', $decoded[0])->first();
 
-        if (!$database) {
+        if (!$database || !hash_equals((string) $database->api_key, (string) $apiKey)) {
             return response()->json(['error' => 'Unauthorized or invalid API Key for this database.'], 401);
         }
 
@@ -52,25 +49,34 @@ class DatabaseApiController extends Controller
         ]);
 
         // 3. Create the API instance and handle the request
+        $originalUri = $_SERVER['REQUEST_URI'] ?? '';
         try {
             $api = new Api($config);
-            
+
             // Auto-inject /records/ to make it implicit
-            $uri = $_SERVER['REQUEST_URI'];
             $base = '/api/v1/db/' . $hashid;
-            
-            $relativePath = substr($uri, strlen($base));
+
+            $relativePath = substr($originalUri, strlen($base));
             if ($relativePath && !preg_match('#^/(records|openapi|status|columns|cache|login|register|me|password)#', $relativePath)) {
                 $newUri = $base . '/records' . ($relativePath[0] === '/' ? '' : '/') . ltrim($relativePath, '/');
                 $_SERVER['REQUEST_URI'] = $newUri;
             }
 
-            $psrRequest = RequestFactory::fromGlobals();
-            $psrResponse = $api->handle($psrRequest);
-            
-            // Output the PSR-7 response to the client
-            ResponseUtils::output($psrResponse);
-            exit;
+            try {
+                $psrRequest = RequestFactory::fromGlobals();
+                $psrResponse = $api->handle($psrRequest);
+            } finally {
+                $_SERVER['REQUEST_URI'] = $originalUri;
+            }
+
+            // Kembalikan sebagai response Laravel biasa — tanpa exit/echo,
+            // agar middleware & logging Laravel tetap berjalan.
+            $laravelResponse = response((string) $psrResponse->getBody(), $psrResponse->getStatusCode());
+            foreach ($psrResponse->getHeaders() as $name => $values) {
+                $laravelResponse->headers->set($name, $values);
+            }
+
+            return $laravelResponse;
 
         } catch (\Exception $e) {
             // Jangan bocorkan detail error ke client

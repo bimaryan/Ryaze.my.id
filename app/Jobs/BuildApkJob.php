@@ -39,8 +39,12 @@ class BuildApkJob implements ShouldQueue
             $packageParts = explode('.', $this->build->package_name);
             $appShortName = end($packageParts);
 
-            // Resolusi ikon — gunakan upload user, fallback ke UI-Avatars API (garansi PNG valid)
-            $iconUrl = $this->build->icon_path
+            // Resolusi ikon — gunakan upload user, fallback ke UI-Avatars API (garansi PNG valid).
+            // icon_path harus path hasil store() (apk_icons/...); nilai lain
+            // (mis. traversal/URL) tidak boleh dipakai sebagai sumber unduhan.
+            $iconPathValid = $this->build->icon_path
+                && preg_match('#^apk_icons/[A-Za-z0-9._-]+$#', (string) $this->build->icon_path);
+            $iconUrl = $iconPathValid
                 ? asset('storage/'.$this->build->icon_path)
                 : 'https://ui-avatars.com/api/?name='.urlencode(mb_substr($this->build->app_name, 0, 1)).'&size=512&background=000000&color=ffffff';
 
@@ -156,6 +160,7 @@ class BuildApkJob implements ShouldQueue
                 'PATH' => $pathEnv,
             ]);
             $prepProcess->setTimeout(300);
+            $lastUpdate = time();
             $prepProcess->run(function ($type, $buffer) use (&$log, &$lastUpdate) {
                 $log .= $buffer;
                 if (time() - $lastUpdate >= 2) {
@@ -191,8 +196,8 @@ class BuildApkJob implements ShouldQueue
                 'ANDROID_HOME' => $sdkPath,
                 'PATH' => $pathEnv,
                 'CI' => 'true',
-                'BUBBLEWRAP_KEYSTORE_PASSWORD' => 'password',
-                'BUBBLEWRAP_KEY_PASSWORD' => 'password',
+                'BUBBLEWRAP_KEYSTORE_PASSWORD' => (string) $storepass,
+                'BUBBLEWRAP_KEY_PASSWORD' => (string) $keypass,
             ];
 
             // Karena direktori sudah berisi icon.png dan keystore, Bubblewrap akan
@@ -268,7 +273,7 @@ class BuildApkJob implements ShouldQueue
                 'log_output' => $log."\n[BUILD] Completed successfully.",
             ]);
 
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             $this->build->update([
                 'status' => 'failed',
                 'log_output' => $log."\n[ERROR] ".$e->getMessage(),

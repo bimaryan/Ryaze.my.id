@@ -236,7 +236,9 @@ class DashboardController extends Controller
     }
     public function pushToPortfolio(Request $request, $hashid)
     {
-        $order = \App\Models\JokiOrder::where('status', 'completed')->findOrFail(\Vinkla\Hashids\Facades\Hashids::decode($hashid)[0]);
+        $decoded = \Vinkla\Hashids\Facades\Hashids::decode($hashid);
+        if (empty($decoded)) abort(404);
+        $order = \App\Models\JokiOrder::where('status', 'completed')->findOrFail($decoded[0]);
 
         $exists = \App\Models\Portfolio::where('title', $order->project_name)->exists();
         if ($exists) {

@@ -402,10 +402,7 @@ class NodeServerService
 
     /**
      * Tulis .port + .proxy-host untuk Lua/Jinja worker OpenResty.
-     *
-     * Logic deteksi host sama dengan writeProxyHostFile() versi AutoDeploy
-     * (dipindah ke sini supaya bisa dipanggil saat start manual lewat terminal):
-     * manual override > docker inspect <container> > hostname -i > /etc/hosts.
+     * Urutan deteksi: manual override > docker inspect <container> > hostname -i > /etc/hosts.
      */
     public function detectProxyHost(string $projectDir): string
     {
@@ -425,12 +422,12 @@ class NodeServerService
         $container = config('services.php_container', '1Panel-php8-aJQI');
         $candidates = [];
 
-        $out = trim((string) @shell_exec("getent hosts {$container} 2>/dev/null | awk '{print \$1}'"));
+        $out = trim((string) shell_exec("getent hosts {$container} 2>/dev/null | awk '{print \$1}'"));
         if ($out !== '') {
             $candidates[] = $out;
         }
 
-        $out = trim((string) @shell_exec('hostname -i 2>/dev/null'));
+        $out = trim((string) shell_exec('hostname -i 2>/dev/null'));
         if ($out !== '') {
             foreach (preg_split('/\s+/', $out) as $ip) {
                 if ($ip !== '') {
@@ -457,7 +454,7 @@ class NodeServerService
                 "docker inspect --format '{{.NetworkSettings.IPAddress}}' {$container} 2>/dev/null",
             ] as $cmd
         ) {
-            $out = trim((string) @shell_exec($cmd));
+            $out = trim((string) shell_exec($cmd));
             if ($out !== '') {
                 foreach (preg_split('/\s+/', $out) as $ip) {
                     if ($ip !== '') {

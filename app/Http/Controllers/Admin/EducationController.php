@@ -32,7 +32,7 @@ class EducationController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'period' => 'required|string|max:255',
             'degree' => 'required|string|max:255',
             'institution' => 'required|string|max:255',
@@ -45,7 +45,7 @@ class EducationController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        $data = $request->except(['tags']);
+        $data = collect($validated)->except(['tags'])->all();
         $data['tags'] = $request->filled('tags') ? array_map('trim', explode(',', $request->tags)) : null;
         $data['is_active'] = $request->has('is_active');
         $data['sort_order'] = $request->input('sort_order', 0);
@@ -71,7 +71,7 @@ class EducationController extends Controller
 
         $education = Education::findOrFail($decoded[0]);
 
-        $request->validate([
+        $validated = $request->validate([
             'period' => 'required|string|max:255',
             'degree' => 'required|string|max:255',
             'institution' => 'required|string|max:255',
@@ -84,7 +84,7 @@ class EducationController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        $data = $request->except(['tags']);
+        $data = collect($validated)->except(['tags'])->all();
         $data['tags'] = $request->filled('tags') ? array_map('trim', explode(',', $request->tags)) : null;
         $data['is_active'] = $request->has('is_active');
         $data['sort_order'] = $request->input('sort_order', 0);

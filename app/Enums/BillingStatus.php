@@ -1,0 +1,16 @@
+<?php
+
+namespace App\Enums;
+
+enum BillingStatus: string
+{
+    case Active = 'active';
+    case PastDue = 'past_due';
+    case Canceled = 'canceled';
+
+    /** @return string[] */
+    public static function values(): array
+    {
+        return array_map(fn (self $case) => $case->value, self::cases());
+    }
+}

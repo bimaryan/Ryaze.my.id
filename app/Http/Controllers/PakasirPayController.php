@@ -19,7 +19,7 @@ class PakasirPayController extends Controller
             abort(400);
         }
 
-        $amount = $this->resolveAmount($orderId);
+        $amount = \app(\App\Services\PaymentFulfillmentService::class)->resolveAmount($orderId);
         if ($amount === null) {
             abort(404);
         }
@@ -31,45 +31,5 @@ class PakasirPayController extends Controller
         }
 
         return redirect()->away($payUrl);
-    }
-
-    /**
-     * Nominal tagihan selalu diambil dari database, bukan dari query string,
-     * agar tidak bisa dikirim ulang dengan nominal yang berbeda.
-     */
-    private function resolveAmount(string $orderId): ?int
-    {
-        if (str_starts_with($orderId, 'HST-INV-') || str_starts_with($orderId, 'HST-UPG-')) {
-            $payment = \App\Models\HostingPayment::where('invoice_number', $orderId)->first();
-            if ($payment) {
-                return (int) $payment->amount;
-            }
-
-            $billing = \App\Models\HostingBilling::where('invoice_number', $orderId)->first();
-
-            return $billing ? (int) $billing->amount : null;
-        }
-
-        if (str_starts_with($orderId, 'WLT-TOPUP-')) {
-            $tx = \App\Models\WalletTransaction::where('reference_id', $orderId)->first();
-
-            return $tx ? (int) $tx->amount : null;
-        }
-
-        if (str_starts_with($orderId, 'PRD-')) {
-            $purchase = \App\Models\DigitalPurchase::where('order_id', $orderId)->first();
-
-            return $purchase ? (int) $purchase->amount : null;
-        }
-
-        if (str_starts_with($orderId, 'TIP-')) {
-            $tip = \App\Models\Tip::where('order_id', $orderId)->first();
-
-            return $tip ? (int) $tip->amount : null;
-        }
-
-        $joki = \App\Models\JokiPayment::where('invoice_number', $orderId)->first();
-
-        return $joki ? (int) $joki->amount : null;
     }
 }

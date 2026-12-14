@@ -68,6 +68,9 @@ class ServerMonitorService
 
     private static function getCpuLoad(): array
     {
+        // Pengukuran /proc/stat butuh sleep(1) antar sampel — cache 30 detik
+        // agar dashboard tidak tertahan 1 detik setiap request.
+        return \Illuminate\Support\Facades\Cache::remember('server-monitor:cpu-load', 30, function () {
         $load = function_exists('sys_getloadavg') ? sys_getloadavg() : false;
         $load = is_array($load) ? $load : [0, 0, 0];
         // Return 1 minute average load as a percentage (approximate based on cores if known, assuming 100% is full load, but load is just process queue)
@@ -95,11 +98,12 @@ class ServerMonitorService
             'load_15m' => $load[2] ?? 0,
             'usage_percent' => $cpuUsage
         ];
+        });
     }
 
     private static function getUptime(): string
     {
-        $uptime = @shell_exec('uptime -p');
+        $uptime = shell_exec('uptime -p');
         if (is_string($uptime) && trim($uptime) !== '') {
             return trim(str_replace('up ', '', $uptime));
         }
@@ -132,7 +136,7 @@ class ServerMonitorService
 
     private static function getRamUsage(): array
     {
-        $free = @shell_exec('free -m');
+        $free = shell_exec('free -m');
         if (is_string($free) && trim($free) !== '') {
             $free_arr = explode("\n", $free);
 

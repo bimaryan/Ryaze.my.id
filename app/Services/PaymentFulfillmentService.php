@@ -81,6 +81,46 @@ class PaymentFulfillmentService
     }
 
     /**
+     * Nominal tagihan dari database berdasarkan prefix order.
+     * Satu-satunya implementasi (sebelumnya diduplikasi di 3 controller).
+     */
+    public function resolveAmount(string $orderId): ?int
+    {
+        if (str_starts_with($orderId, 'HST-INV-') || str_starts_with($orderId, 'HST-UPG-')) {
+            $payment = HostingPayment::where('invoice_number', $orderId)->first();
+            if ($payment) {
+                return (int) $payment->amount;
+            }
+
+            $billing = HostingBilling::where('invoice_number', $orderId)->first();
+
+            return $billing ? (int) $billing->amount : null;
+        }
+
+        if (str_starts_with($orderId, 'WLT-TOPUP-')) {
+            $tx = WalletTransaction::where('reference_id', $orderId)->first();
+
+            return $tx ? (int) $tx->amount : null;
+        }
+
+        if (str_starts_with($orderId, 'PRD-')) {
+            $purchase = DigitalPurchase::where('order_id', $orderId)->first();
+
+            return $purchase ? (int) $purchase->amount : null;
+        }
+
+        if (str_starts_with($orderId, 'TIP-')) {
+            $tip = Tip::where('order_id', $orderId)->first();
+
+            return $tip ? (int) $tip->amount : null;
+        }
+
+        $joki = JokiPayment::where('invoice_number', $orderId)->first();
+
+        return $joki ? (int) $joki->amount : null;
+    }
+
+    /**
      * Dapatkan detail order untuk ditampilkan di halaman pembayaran.
      *
      * @return array{order_id: string, type: string, title: string, amount: int, status: string, user_id: int|null, user_name: string|null, user_email: string|null, redirect_url: string}|null
@@ -88,7 +128,7 @@ class PaymentFulfillmentService
     public function getOrderDetails(string $orderId): ?array
     {
         if (str_starts_with($orderId, 'HST-INV-')) {
-            $payment = HostingPayment::where('invoice_number', $orderId)->first();
+            $payment = HostingPayment::with('user')->where('invoice_number', $orderId)->first();
             if (!$payment) return null;
 
             $notes = json_decode($payment->notes, true);
@@ -108,7 +148,7 @@ class PaymentFulfillmentService
         }
 
         if (str_starts_with($orderId, 'HST-UPG-')) {
-            $payment = HostingPayment::where('invoice_number', $orderId)->first();
+            $payment = HostingPayment::with('user')->where('invoice_number', $orderId)->first();
             if (!$payment) return null;
 
             return [
@@ -125,7 +165,7 @@ class PaymentFulfillmentService
         }
 
         if (str_starts_with($orderId, 'WLT-TOPUP-')) {
-            $tx = WalletTransaction::where('reference_id', $orderId)->first();
+            $tx = WalletTransaction::with('wallet.user')->where('reference_id', $orderId)->first();
             if (!$tx) return null;
 
             $user = $tx->wallet->user ?? null;
@@ -177,7 +217,7 @@ class PaymentFulfillmentService
             ];
         }
 
-        $joki = JokiPayment::where('invoice_number', $orderId)->first();
+        $joki = JokiPayment::with('order.client')->where('invoice_number', $orderId)->first();
         if ($joki) {
             $client = $joki->order->client ?? null;
             return [
@@ -338,7 +378,7 @@ class PaymentFulfillmentService
             $selectedPlan = is_array($decodedNotes) ? ($decodedNotes['plan'] ?? 'starter') : ($payment->notes ?: 'starter');
             $billingCycle = is_array($decodedNotes) ? ($decodedNotes['billing_cycle'] ?? 'monthly') : 'monthly';
 
-            if (!in_array($selectedPlan, ['starter', 'pro', 'business'])) {
+            if (!in_array($selectedPlan, \App\Enums\HostingPlan::purchasableValues(), true)) {
                 $selectedPlan = $billing ? ($billing->plan ?? 'starter') : 'starter';
             }
 
@@ -346,9 +386,7 @@ class PaymentFulfillmentService
             $planPrice  = User::getPlanPrice($selectedPlan, $billingCycle);
 
             if ($billing) {
-                $oldPlanBaseStorage = User::getPlanLimits($billing->plan)['storage_mb'] ?? 1024;
-                $currentLimit = $user->hosting_storage_limit_mb ?? 1024;
-                $extraStorage = max(0, $currentLimit - $oldPlanBaseStorage);
+                $previousPlan = $billing->plan;
 
                 HostingBilling::where('user_id', $user->id)
                     ->where('status', 'active')
@@ -369,10 +407,8 @@ class PaymentFulfillmentService
                     'next_due_date' => $newDueDate,
                 ]);
 
-                $user->update(['hosting_storage_limit_mb' => $planLimits['storage_mb'] + $extraStorage]);
+                $user->syncStorageLimitToPlan($selectedPlan, $previousPlan);
             } else {
-                $currentLimit = $user->hosting_storage_limit_mb ?? 1024;
-                $extraStorage = max(0, $currentLimit - 1024);
 
                 $newDueDate = $billingCycle === 'yearly' ? now()->addYear() : now()->addMonth();
 
@@ -387,7 +423,7 @@ class PaymentFulfillmentService
                     'status'             => 'active',
                 ]);
 
-                $user->update(['hosting_storage_limit_mb' => $planLimits['storage_mb'] + $extraStorage]);
+                $user->syncStorageLimitToPlan($selectedPlan);
             }
 
             // Aktifkan / deploy project yang tertahan, tetapi batasi jumlahnya
@@ -505,7 +541,7 @@ class PaymentFulfillmentService
         return true;
     }
 
-    private function distributeAffiliateCommission($user, $amount, $description): void
+    public function distributeAffiliateCommission($user, $amount, $description): void
     {
         if ($user && $user->referred_by) {
             $referrer = $user->referrer;

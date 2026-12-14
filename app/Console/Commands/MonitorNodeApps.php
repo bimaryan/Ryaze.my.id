@@ -38,7 +38,7 @@ class MonitorNodeApps extends Command
         // Hanya aplikasi yang seharusnya jalan (running/starting) yang dipantau.
         // Aplikasi stopped/error yang sengaja di-stop user tidak di-restart.
         $apps = NodeApp::whereIn('status', ['running', 'starting'])
-            ->with('project:id,user_id,ryaze_domain')
+            ->with(['project:id,user_id,ryaze_domain', 'project.client'])
             ->get();
 
         $healed = 0;

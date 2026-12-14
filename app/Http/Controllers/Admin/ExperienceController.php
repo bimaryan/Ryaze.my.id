@@ -32,7 +32,7 @@ class ExperienceController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'period' => 'required|string|max:255',
             'role' => 'required|string|max:255',
             'company' => 'required|string|max:255',
@@ -46,7 +46,7 @@ class ExperienceController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        $data = $request->except(['tags']);
+        $data = collect($validated)->except(['tags'])->all();
         $data['tags'] = $request->filled('tags') ? array_map('trim', explode(',', $request->tags)) : null;
         $data['is_active'] = $request->has('is_active');
         $data['sort_order'] = $request->input('sort_order', 0);
@@ -72,7 +72,7 @@ class ExperienceController extends Controller
 
         $experience = Experience::findOrFail($decoded[0]);
 
-        $request->validate([
+        $validated = $request->validate([
             'period' => 'required|string|max:255',
             'role' => 'required|string|max:255',
             'company' => 'required|string|max:255',
@@ -86,7 +86,7 @@ class ExperienceController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        $data = $request->except(['tags']);
+        $data = collect($validated)->except(['tags'])->all();
         $data['tags'] = $request->filled('tags') ? array_map('trim', explode(',', $request->tags)) : null;
         $data['is_active'] = $request->has('is_active');
         $data['sort_order'] = $request->input('sort_order', 0);

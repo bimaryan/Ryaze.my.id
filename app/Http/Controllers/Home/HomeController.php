@@ -17,49 +17,13 @@ class HomeController extends Controller
         $articles = Article::published()->with(['user', 'category'])->latest('published_at')->take(3)->get();
 
         $homePlans = User::hostingPlans();
-        $planPricing = [];
-        $planPricingYearly = [];
-        foreach ($homePlans as $slug => $plan) {
-            $planPricing[$slug] = User::getPlanPricing($slug, 'monthly');
-            $planPricingYearly[$slug] = User::getPlanPricing($slug, 'yearly');
-        }
+        [$planPricing, $planPricingYearly] = $this->planPricingForAll($homePlans);
 
-        $promos = PromoEvent::where('is_active', true)
-            ->where('start_date', '<=', now())
-            ->where('end_date', '>=', now())
-            ->latest()
-            ->get()
-            ->map(fn ($p) => [
-                'id' => $p->id,
-                'title' => $p->title,
-                'description' => $p->description,
-                'banner_url' => $p->banner_url,
-                'target_url' => $p->target_url,
-            ])
-            ->values();
-
-        // Promo mahasiswa ikut ditayangkan di carousel yang sama selama aktif.
-        if (Setting::val('student_promo_active', '0') == '1') {
-            $promos->push([
-                'id' => 'student-promo',
-                'title' => 'Hosting gratis '.max(1, (int) Setting::val('student_promo_days', 30)).' hari untuk mahasiswa aktif',
-                'description' => 'Verifikasi NIM dan nama Anda lewat PDDIKTI, langsung dapat paket '
-                    .ucfirst((string) Setting::val('student_promo_plan', 'pro')).' tanpa kartu kredit.',
-                'banner_url' => null,
-                'target_url' => route('user_hosting.student_promo'),
-            ]);
-        }
+        $promos = $this->promos();
 
         $seoTitle = 'Shared Hosting Indonesia, Auto Deploy Git & Jasa Pembuatan Website | Ryaze';
         $seoDescription = 'Shared hosting Indonesia untuk Laravel, Node.js, React, dan PHP dengan auto-deploy Git, SSL gratis, database MySQL, web terminal, serta jasa pembuatan website & aplikasi mulai Rp 10.000/bulan.';
-        $faqItems = [
-            ['q' => 'Apa itu Ryaze?', 'a' => 'Ryaze adalah platform shared hosting Indonesia dan jasa pembuatan website/aplikasi dengan fitur auto-deploy dari Git, SSL gratis Let\'s Encrypt, database MySQL, web terminal, dan panel kontrol lengkap.'],
-            ['q' => 'Teknologi apa yang didukung di hosting Ryaze?', 'a' => 'Node.js, PHP, Laravel, React, Vue.js, Next.js, dan HTML statis dengan deploy otomatis dari repositori GitHub atau Git.'],
-            ['q' => 'Apakah tersedia SSL gratis dan custom domain?', 'a' => 'Ya. Setiap project otomatis mendapatkan sertifikat SSL gratis via Let\'s Encrypt serta mendukung subdomain bawaan maupun custom domain (.id, .my.id, .com).'],
-            ['q' => 'Apakah tersedia database MySQL?', 'a' => 'Ya. Tersedia database MySQL yang dapat dikelola melalui panel kontrol, mini phpMyAdmin, dan akses kredensial langsung.'],
-            ['q' => 'Apakah bisa pesan jasa pembuatan website atau aplikasi custom?', 'a' => 'Bisa. Tim Ryaze melayani pembuatan sistem informasi, aplikasi web Laravel & React, SaaS, website perusahaan, hingga prototipe bisnis fungsional.'],
-            ['q' => 'Bagaimana cara cek nama domain sebelum membeli?', 'a' => 'Gunakan alat Cek Nama Domain & WHOIS gratis di ryaze.my.id/whois untuk memeriksa ketersediaan domain, registrar, masa aktif, dan record DNS.'],
-        ];
+        $faqItems = $this->faqItems();
         $sameAs = array_values(array_filter([
             Setting::val('social_github'),
             Setting::val('social_instagram'),
@@ -103,7 +67,71 @@ class HomeController extends Controller
             'canonical' => url('/'),
             'ogType' => 'website',
             'ogImage' => asset('og-image.png'),
-            'structuredData' => [
+            'structuredData' => $this->structuredData($seoTitle, $seoDescription, $faqItems, $sameAs),
+            'favicon' => Setting::where('key', 'site_favicon')->value('value'),
+            'version' => AppVersion::get(),
+        ]);
+    }
+
+    private function planPricingForAll(array $plans): array
+    {
+        $planPricing = [];
+        $planPricingYearly = [];
+        foreach ($plans as $slug => $plan) {
+            $planPricing[$slug] = User::getPlanPricing($slug, 'monthly');
+            $planPricingYearly[$slug] = User::getPlanPricing($slug, 'yearly');
+        }
+
+        return [$planPricing, $planPricingYearly];
+    }
+
+    private function promos(): \Illuminate\Support\Collection
+    {
+        $promos = PromoEvent::where('is_active', true)
+            ->where('start_date', '<=', now())
+            ->where('end_date', '>=', now())
+            ->latest()
+            ->get()
+            ->map(fn ($p) => [
+                'id' => $p->id,
+                'title' => $p->title,
+                'description' => $p->description,
+                'banner_url' => $p->banner_url,
+                'target_url' => $p->target_url,
+            ])
+            ->values();
+
+        // Promo mahasiswa ikut ditayangkan di carousel yang sama selama aktif.
+        if (Setting::val('student_promo_active', '0') == '1') {
+            $promos->push([
+                'id' => 'student-promo',
+                'title' => 'Hosting gratis '.max(1, (int) Setting::val('student_promo_days', 30)).' hari untuk mahasiswa aktif',
+                'description' => 'Verifikasi NIM dan nama Anda lewat PDDIKTI, langsung dapat paket '
+                    .ucfirst((string) Setting::val('student_promo_plan', 'pro')).' tanpa kartu kredit.',
+                'banner_url' => null,
+                'target_url' => route('user_hosting.student_promo'),
+            ]);
+        }
+
+
+        return $promos;
+    }
+
+    private function faqItems(): array
+    {
+        return [
+            ['q' => 'Apa itu Ryaze?', 'a' => 'Ryaze adalah platform shared hosting Indonesia dan jasa pembuatan website/aplikasi dengan fitur auto-deploy dari Git, SSL gratis Let\'s Encrypt, database MySQL, web terminal, dan panel kontrol lengkap.'],
+            ['q' => 'Teknologi apa yang didukung di hosting Ryaze?', 'a' => 'Node.js, PHP, Laravel, React, Vue.js, Next.js, dan HTML statis dengan deploy otomatis dari repositori GitHub atau Git.'],
+            ['q' => 'Apakah tersedia SSL gratis dan custom domain?', 'a' => 'Ya. Setiap project otomatis mendapatkan sertifikat SSL gratis via Let\'s Encrypt serta mendukung subdomain bawaan maupun custom domain (.id, .my.id, .com).'],
+            ['q' => 'Apakah tersedia database MySQL?', 'a' => 'Ya. Tersedia database MySQL yang dapat dikelola melalui panel kontrol, mini phpMyAdmin, dan akses kredensial langsung.'],
+            ['q' => 'Apakah bisa pesan jasa pembuatan website atau aplikasi custom?', 'a' => 'Bisa. Tim Ryaze melayani pembuatan sistem informasi, aplikasi web Laravel & React, SaaS, website perusahaan, hingga prototipe bisnis fungsional.'],
+            ['q' => 'Bagaimana cara cek nama domain sebelum membeli?', 'a' => 'Gunakan alat Cek Nama Domain & WHOIS gratis di ryaze.my.id/whois untuk memeriksa ketersediaan domain, registrar, masa aktif, dan record DNS.'],
+        ];;
+    }
+
+    private function structuredData(string $seoTitle, string $seoDescription, array $faqItems, array $sameAs): array
+    {
+        return [
                 array_filter([
                     '@context' => 'https://schema.org',
                     '@type' => 'Organization',
@@ -146,9 +174,6 @@ class HomeController extends Controller
                         ],
                     ], $faqItems),
                 ],
-            ],
-            'favicon' => Setting::where('key', 'site_favicon')->value('value'),
-            'version' => AppVersion::get(),
-        ]);
+            ];
     }
 }

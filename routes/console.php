@@ -8,12 +8,12 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-Schedule::command('hosting:suspend-expired')->hourly()->withoutOverlapping();
-Schedule::command('hosting:terminate-suspended --days=30')->dailyAt('02:00')->withoutOverlapping();
-Schedule::command('blog:generate --scheduled')->everyMinute();
-Schedule::command('payments:expire-doku')->everyFiveMinutes();
-Schedule::command('payments:expire-qris')->everyFiveMinutes();
-Schedule::command('apps:monitor')->everyMinute();
+Schedule::command('hosting:suspend-expired')->hourly()->withoutOverlapping(120);
+Schedule::command('hosting:terminate-suspended --days=30')->dailyAt('02:00')->timezone('Asia/Jakarta')->withoutOverlapping(120);
+Schedule::command('blog:generate --scheduled')->everyMinute()->withoutOverlapping(10);
+Schedule::command('payments:expire-doku')->everyFiveMinutes()->withoutOverlapping(10);
+Schedule::command('payments:expire-qris')->everyFiveMinutes()->withoutOverlapping(10);
+Schedule::command('apps:monitor')->everyMinute()->withoutOverlapping(5);
 
 // Load custom cron jobs from database
 try {
@@ -25,7 +25,7 @@ try {
             }
 
             // Lokasi project disimpan per subdomain (bukan project_id)
-            $subdomain = explode('.', $cron->project->ryaze_domain)[0];
+            $subdomain = $cron->project->subdomain();
             $projectPath = hosting_clients_dir().'/'.$subdomain;
             if (! file_exists($projectPath)) {
                 $projectPath = storage_path('app/hosting_clients/'.$subdomain);
@@ -59,8 +59,35 @@ try {
                 continue;
             }
 
+            // Path jail (defense in depth): tolak '../' dan path absolut di luar project.
+            $escaped = false;
+            $normalizedProjectPath = rtrim(str_replace('\\', '/', $projectPath), '/');
+            foreach (preg_split('/\s+/', $command) ?: [] as $token) {
+                if ($token === '' || ! str_contains($token, '/')) {
+                    continue;
+                }
+                if (in_array('..', explode('/', str_replace('\\', '/', $token)), true)) {
+                    $escaped = true;
+                    break;
+                }
+                if (str_starts_with($token, '/')) {
+                    $normalized = '/' . trim($token, '/');
+                    if ($normalized !== $normalizedProjectPath && ! str_starts_with($normalized, $normalizedProjectPath . '/')) {
+                        $escaped = true;
+                        break;
+                    }
+                }
+            }
+            if ($escaped) {
+                \Illuminate\Support\Facades\Log::warning('[CRON_BLOCKED] Cron path keluar dari project: '.$command);
+                continue;
+            }
+
             Schedule::exec('cd '.escapeshellarg($projectPath).' && '.$command)
                 ->cron($cron->schedule_expression)
+                ->timezone('Asia/Jakarta')
+                ->withoutOverlapping(10)
+                ->onOneServer()
                 ->runInBackground()
                 ->appendOutputTo(storage_path('logs/cron-'.$subdomain.'.log'));
         }

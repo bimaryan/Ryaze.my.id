@@ -25,6 +25,13 @@ class InstallPhpVersion implements ShouldQueue
 
     public function handle(): void
     {
+        // phpVersion masuk ke banyak shell command — wajib format versi murni.
+        if (! preg_match('/^\d+\.\d+$/', $this->phpVersion)) {
+            Log::error("[InstallPhp] Format versi PHP tidak valid: {$this->phpVersion}");
+
+            return;
+        }
+
         $deployment = $this->project->deployments()->find($this->deploymentId);
 
         if (! $deployment) {
@@ -93,7 +100,7 @@ class InstallPhpVersion implements ShouldQueue
             "php{$v}-opcache",
         ];
 
-        $pkgList = implode(' ', $extensions);
+        $pkgList = implode(' ', array_map('escapeshellarg', $extensions));
         $result  = $this->exec("DEBIAN_FRONTEND=noninteractive apt-get install -y {$pkgList} 2>&1 | tail -10", $deployment, true);
 
         // Verifikasi
@@ -108,8 +115,7 @@ class InstallPhpVersion implements ShouldQueue
     private function applyVersion($deployment): void
     {
         $v          = $this->phpVersion;
-        $subdomain  = explode('.', $this->project->ryaze_domain)[0];
-        $projectDir = hosting_clients_dir() . "/{$subdomain}";
+        $projectDir = $this->project->projectDir();
 
         $this->log($deployment, "> Applying PHP {$v} to project...");
 
@@ -118,7 +124,7 @@ class InstallPhpVersion implements ShouldQueue
         if ($altCheck) {
             $phpBin = "/usr/bin/php{$v}";
             if (file_exists($phpBin)) {
-                $this->exec("update-alternatives --set php {$phpBin} 2>&1", $deployment);
+                $this->exec('update-alternatives --set php ' . escapeshellarg($phpBin) . ' 2>&1', $deployment);
             }
         }
 

@@ -33,7 +33,7 @@ class CertificationController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
             'issuer' => 'required|string|max:255',
             'issued_at' => 'required|date',
@@ -46,7 +46,7 @@ class CertificationController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        $data = $request->except(['image', 'is_active', 'sort_order', 'color']);
+        $data = collect($validated)->except(['image', 'is_active', 'sort_order', 'color'])->all();
 
         if ($request->hasFile('image')) {
             $data['image_path'] = $request->file('image')->store('certifications', 'public');
@@ -77,7 +77,7 @@ class CertificationController extends Controller
 
         $certification = Certification::findOrFail($decoded[0]);
 
-        $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
             'issuer' => 'required|string|max:255',
             'issued_at' => 'required|date',
@@ -90,7 +90,7 @@ class CertificationController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        $data = $request->except(['image', 'is_active', 'sort_order', 'color']);
+        $data = collect($validated)->except(['image', 'is_active', 'sort_order', 'color'])->all();
 
         if ($request->hasFile('image')) {
             if ($certification->image_path) {

@@ -34,7 +34,7 @@ class TestimonialController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
             'role' => 'required|string|max:255',
             'company' => 'nullable|string|max:255',
@@ -45,7 +45,7 @@ class TestimonialController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        $data = $request->except(['avatar', 'is_active', 'sort_order']);
+        $data = collect($validated)->except(['avatar', 'is_active', 'sort_order'])->all();
 
         if ($request->hasFile('avatar')) {
             $data['avatar_path'] = $request->file('avatar')->store('testimonials', 'public');
@@ -75,7 +75,7 @@ class TestimonialController extends Controller
 
         $testimonial = Testimonial::findOrFail($decoded[0]);
 
-        $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
             'role' => 'required|string|max:255',
             'company' => 'nullable|string|max:255',
@@ -86,7 +86,7 @@ class TestimonialController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        $data = $request->except(['avatar', 'is_active', 'sort_order']);
+        $data = collect($validated)->except(['avatar', 'is_active', 'sort_order'])->all();
 
         if ($request->hasFile('avatar')) {
             if ($testimonial->avatar_path) {

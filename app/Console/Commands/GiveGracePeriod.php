@@ -30,10 +30,17 @@ class GiveGracePeriod extends Command
     {
         $this->info("Memulai pemberian Grace Period untuk user lama...");
 
-        // Cari user yang memiliki setidaknya 1 project aktif, tapi belum punya billing aktif
-        $users = User::whereHas('hostingProjects')
+        // Cari user yang memiliki setidaknya 1 project aktif, tapi belum punya
+        // billing aktif DAN belum pernah menerima grace period (idempoten:
+        // menjalankan command ini berkali-kali tidak membuat billing ganda).
+        $users = User::whereHas('hostingProjects', function ($query) {
+                $query->where('status', 'active');
+            })
             ->whereDoesntHave('hostingBillings', function ($query) {
                 $query->where('status', 'active');
+            })
+            ->whereDoesntHave('hostingBillings', function ($query) {
+                $query->where('plan_name', 'like', 'Grace Period%');
             })
             ->get();
 

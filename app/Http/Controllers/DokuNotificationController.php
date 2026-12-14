@@ -65,7 +65,7 @@ class DokuNotificationController extends Controller
         }
 
         // Cross-check: nominal pada notifikasi harus sama dengan tagihan di database
-        $expectedAmount = $this->resolveAmount($invoiceNumber);
+        $expectedAmount = \app(PaymentFulfillmentService::class)->resolveAmount($invoiceNumber);
 
         if ($expectedAmount === null) {
             Log::warning('DOKU notification: order tidak ditemukan', ['invoice_number' => $invoiceNumber]);
@@ -111,44 +111,5 @@ class DokuNotificationController extends Controller
         ]);
 
         return response()->json(['message' => 'OK']);
-    }
-
-    /**
-     * Nominal tagihan dari database (pola sama dengan PakasirPayController).
-     */
-    private function resolveAmount(string $orderId): ?int
-    {
-        if (str_starts_with($orderId, 'HST-INV-') || str_starts_with($orderId, 'HST-UPG-')) {
-            $payment = \App\Models\HostingPayment::where('invoice_number', $orderId)->first();
-            if ($payment) {
-                return (int) $payment->amount;
-            }
-
-            $billing = \App\Models\HostingBilling::where('invoice_number', $orderId)->first();
-
-            return $billing ? (int) $billing->amount : null;
-        }
-
-        if (str_starts_with($orderId, 'WLT-TOPUP-')) {
-            $tx = \App\Models\WalletTransaction::where('reference_id', $orderId)->first();
-
-            return $tx ? (int) $tx->amount : null;
-        }
-
-        if (str_starts_with($orderId, 'PRD-')) {
-            $purchase = \App\Models\DigitalPurchase::where('order_id', $orderId)->first();
-
-            return $purchase ? (int) $purchase->amount : null;
-        }
-
-        if (str_starts_with($orderId, 'TIP-')) {
-            $tip = \App\Models\Tip::where('order_id', $orderId)->first();
-
-            return $tip ? (int) $tip->amount : null;
-        }
-
-        $joki = \App\Models\JokiPayment::where('invoice_number', $orderId)->first();
-
-        return $joki ? (int) $joki->amount : null;
     }
 }

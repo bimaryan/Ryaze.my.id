@@ -138,32 +138,11 @@ class DatabaseController extends Controller
             return back()->with('error', 'Konfigurasi Root MySQL belum diatur oleh Admin.');
         }
 
-        if (app()->environment('testing')) {
-            // Skip actual PDO execution for tests to avoid connection errors
-        } else {
-            try {
-                $pdo = new \PDO("mysql:host={$mysqlHost};port=3306", 'root', $rootPass);
-                $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
-
-                // 1. Buat Database
-                $pdo->exec("CREATE DATABASE IF NOT EXISTS `$cleanDbName`");
-
-                // 2. Buat User — GUNAKAN PDO::quote() untuk mencegah SQL Injection pada password!
-                $quotedPassword = $pdo->quote($dbPassword);
-                $pdo->exec("CREATE USER IF NOT EXISTS '$cleanUsername'@'%' IDENTIFIED BY $quotedPassword");
-                
-                // 2.1 Update password in case user already exists
-                $pdo->exec("ALTER USER '$cleanUsername'@'%' IDENTIFIED BY $quotedPassword");
-
-                // 3. Grant akses
-                $pdo->exec("GRANT ALL PRIVILEGES ON `$cleanDbName`.* TO '$cleanUsername'@'%'");
-
-                // 4. Flush agar user langsung dikenali
-                $pdo->exec('FLUSH PRIVILEGES');
-
-            } catch (\PDOException $e) {
-                return back()->with('error', 'Gagal membuat database: '.$e->getMessage());
-            }
+        try {
+            app(\App\Services\DatabaseProvisioningService::class)
+                ->createMysqlDatabase($cleanDbName, $cleanUsername, $dbPassword);
+        } catch (\PDOException $e) {
+            return back()->with('error', 'Gagal membuat database: '.$e->getMessage());
         }
 
         // Update password for other databases that might share this username
@@ -196,22 +175,7 @@ class DatabaseController extends Controller
         $mysqlHost = config('services.panel_mysql.host');
 
         try {
-            $pdo = new \PDO("mysql:host={$mysqlHost};port=3306", 'root', $rootPass);
-            $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
-
-            $pdo->exec("DROP DATABASE IF EXISTS `$database->db_name`");
-            
-            // Check if there are other databases using this username
-            $otherDatabasesUsingSameUsername = HostingDatabase::where('db_username', $database->db_username)
-                ->where('id', '!=', $database->id)
-                ->exists();
-                
-            if (!$otherDatabasesUsingSameUsername) {
-                $pdo->exec("DROP USER IF EXISTS '$database->db_username'@'%'");
-            }
-            
-            $pdo->exec('FLUSH PRIVILEGES');
-
+            app(\App\Services\DatabaseProvisioningService::class)->dropMysqlDatabase($database);
         } catch (\PDOException $e) {
             \Log::error('Gagal hapus DB di server MySQL: '.$e->getMessage());
 

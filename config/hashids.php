@@ -29,6 +29,11 @@ return [
     'connections' => [
 
         'main' => [
+            // PERINGATAN ROTASI: production saat ini BELUM mengeset HASHIDS_SALT,
+            // sehingga efektif memakai fallback di bawah. Mengganti salt (via
+            // env atau default ini) mengubah SEMUA hashid yang sudah terbit —
+            // seluruh URL berbasis hashid lama akan 404. Rotasi hanya boleh
+            // dilakukan bersamaan dengan migrasi link/redirect yang disengaja.
             // Jangan pernah biarkan salt kosong; encode ID jadi mudah ditebak.
             'salt' => env('HASHIDS_SALT', 'ryaze-default-change-me'),
             'length' => 12,

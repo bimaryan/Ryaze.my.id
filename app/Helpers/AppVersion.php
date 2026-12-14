@@ -21,7 +21,7 @@ class AppVersion
         }
 
         try {
-            $output = @shell_exec('git rev-list --count HEAD');
+            $output = shell_exec('git rev-list --count HEAD');
             $count = (int) trim((string) $output);
             if ($count <= 0) {
                 $version = 'v1.0.0';

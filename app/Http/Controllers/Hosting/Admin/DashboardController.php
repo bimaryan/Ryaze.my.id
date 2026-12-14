@@ -151,7 +151,9 @@ class DashboardController extends Controller
             'storage_limit_mb' => 'required|integer|min:100',
         ]);
 
-        $user = User::findOrFail(Hashids::decode($hashid)[0]);
+        $decoded = Hashids::decode($hashid);
+        if (empty($decoded)) abort(404);
+        $user = User::findOrFail($decoded[0]);
         $user->update(['hosting_storage_limit_mb' => $request->storage_limit_mb]);
 
         return back()->with('success', "Limit penyimpanan klien '{$user->name}' berhasil diperbarui.");
@@ -171,11 +173,8 @@ class DashboardController extends Controller
             $prefix = 'ryz_'.$user->id.'_';
             $cleanDbName = $prefix.strtolower(trim($request->db_name));
             $cleanUsername = $existingDb->db_username;
-            try {
-                $dbPassword = Crypt::decryptString($existingDb->db_password);
-            } catch (\Exception $e) {
-                return back()->with('error', 'Gagal mendekripsi password database lama. Silakan hapus database lama atau hubungi teknisi.');
-            }
+            // Accessor model sudah mendekripsi password.
+            $dbPassword = $existingDb->db_password;
         } else {
             $request->validate([
                 'user_id' => 'required|exists:users,id',
@@ -202,18 +201,8 @@ class DashboardController extends Controller
         }
 
         try {
-            $pdo = new \PDO("mysql:host={$mysqlHost};port=3306", 'root', $rootPass);
-            $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
-
-            $pdo->exec("CREATE DATABASE IF NOT EXISTS `$cleanDbName`");
-            $quotedPassword = $pdo->quote($dbPassword);
-            $pdo->exec("CREATE USER IF NOT EXISTS '$cleanUsername'@'%' IDENTIFIED BY $quotedPassword");
-
-            // Update password in case user already exists
-            $pdo->exec("ALTER USER '$cleanUsername'@'%' IDENTIFIED BY $quotedPassword");
-
-            $pdo->exec("GRANT ALL PRIVILEGES ON `$cleanDbName`.* TO '$cleanUsername'@'%'");
-            $pdo->exec('FLUSH PRIVILEGES');
+            app(\App\Services\DatabaseProvisioningService::class)
+                ->createMysqlDatabase($cleanDbName, $cleanUsername, $dbPassword);
         } catch (\PDOException $e) {
             return back()->with('error', 'Gagal membuat database: '.$e->getMessage());
         }
@@ -251,21 +240,7 @@ class DashboardController extends Controller
         }
 
         try {
-            $pdo = new \PDO("mysql:host={$mysqlHost};port=3306", 'root', $rootPass);
-            $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
-
-            $pdo->exec("DROP DATABASE IF EXISTS `$database->db_name`");
-
-            // Check if there are other databases using this username
-            $otherDatabasesUsingSameUsername = HostingDatabase::where('db_username', $database->db_username)
-                ->where('id', '!=', $database->id)
-                ->exists();
-
-            if (! $otherDatabasesUsingSameUsername) {
-                $pdo->exec("DROP USER IF EXISTS '$database->db_username'@'%'");
-            }
-
-            $pdo->exec('FLUSH PRIVILEGES');
+            app(\App\Services\DatabaseProvisioningService::class)->dropMysqlDatabase($database);
         } catch (\PDOException $e) {
             \Log::error('Gagal hapus DB di server MySQL: '.$e->getMessage());
 
@@ -279,16 +254,15 @@ class DashboardController extends Controller
 
     public function suspendProject(Request $request, $hashid)
     {
-        $project = HostingProject::findOrFail(Hashids::decode($hashid)[0]);
+        $decoded = Hashids::decode($hashid);
+        if (empty($decoded)) abort(404);
+        $project = HostingProject::findOrFail($decoded[0]);
         $project->update(['status' => 'suspended']);
 
-        $subdomain = explode('.', $project->ryaze_domain)[0];
-        $projectDir = hosting_clients_dir()."/{$subdomain}";
+        $subdomain = $project->subdomain();
+        $projectDir = $project->projectDir();
 
-        // Buat file marker agar Nginx 503
-        $filePath = "{$projectDir}/.suspended";
-        @touch($filePath);
-        @chmod($filePath, 0660);
+        $project->markSuspendedOnDisk();
 
         // Stop PM2 process untuk framework Node-based (React, Vue, Next.js, Node)
         if (in_array($project->framework, ['react', 'nextjs', 'vue', 'node'])) {
@@ -323,18 +297,16 @@ class DashboardController extends Controller
 
     public function activateProject(Request $request, $hashid)
     {
-        $project = HostingProject::findOrFail(Hashids::decode($hashid)[0]);
+        $decoded = Hashids::decode($hashid);
+        if (empty($decoded)) abort(404);
+        $project = HostingProject::findOrFail($decoded[0]);
         $project->update(['status' => 'active']);
 
-        $subdomain = explode('.', $project->ryaze_domain)[0];
-        $projectDir = hosting_clients_dir()."/{$subdomain}";
-        $filePath = "{$projectDir}/.suspended";
+        $subdomain = $project->subdomain();
+        $projectDir = $project->projectDir();
 
         // Hapus file marker agar Nginx kembali normal
-        if (file_exists($filePath)) {
-            @chmod($filePath, 0666);
-            @unlink($filePath);
-        }
+        $project->clearSuspendedFromDisk();
 
         // Restart PM2 process untuk framework Node-based
         if (in_array($project->framework, ['react', 'nextjs', 'vue', 'node']) && is_dir($projectDir)) {
@@ -391,7 +363,7 @@ class DashboardController extends Controller
         app(\App\Services\SshClientService::class)->revokeByProject($project);
 
         // Hapus folder server (opsional, sesuaikan path)
-        $subdomain = explode('.', $project->ryaze_domain)[0];
+        $subdomain = $project->subdomain();
         $projectDir = hosting_clients_dir()."/{$subdomain}";
         if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
             $projectDir = substr(base_path(), 0, 2).str_replace('/', '\\', $projectDir);
@@ -407,35 +379,6 @@ class DashboardController extends Controller
 
     private function deleteCloudflareDNS($domainName)
     {
-        $apiToken = config('services.cloudflare.api_token');
-
-        if (! $apiToken) {
-            return;
-        }
-
-        $zoneName = explode('.', $domainName, 2)[1] ?? $domainName;
-        $zoneId = config('services.cloudflare.zone_id');
-
-        $zoneReq = Http::withToken($apiToken)->get('https://api.cloudflare.com/client/v4/zones', ['name' => $zoneName]);
-        if ($zoneReq->successful() && ! empty($zoneReq->json('result'))) {
-            $zoneId = $zoneReq->json('result.0.id');
-        }
-
-        if (! $zoneId) {
-            return;
-        }
-
-        // Cari Record ID
-        $response = Http::withToken($apiToken)
-            ->get("https://api.cloudflare.com/client/v4/zones/{$zoneId}/dns_records", [
-                'type' => 'CNAME',
-                'name' => $domainName,
-            ]);
-
-        if ($response->successful() && ! empty($response->json('result'))) {
-            $recordId = $response->json('result.0.id');
-            // Hapus Record
-            Http::withToken($apiToken)->delete("https://api.cloudflare.com/client/v4/zones/{$zoneId}/dns_records/{$recordId}");
-        }
+        app(\App\Services\CloudflareDnsService::class)->deleteCnameRecord($domainName);
     }
 }
